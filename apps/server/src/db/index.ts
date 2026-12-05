@@ -1,6 +1,10 @@
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import type { SQLInputValue } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
+
+// require() instead of import: vitest 2 (vite 5) does not know the node:sqlite builtin.
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
 
 // Append-only: never edit an applied migration, add a new entry instead.
 const MIGRATIONS: string[] = [

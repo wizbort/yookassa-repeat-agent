@@ -5,7 +5,8 @@ import type { AiPort, CatalogRow, ReplyIntent } from '../ports.ts';
 const fb = <T>(result: T) => Promise.resolve({ result, source: 'fallback' as const });
 
 export function parsePack(title: string): PackSize | null {
-  const m = title.toLowerCase().replace(',', '.').match(/(\d+(?:\.\d+)?)\s*(кг|kg|г|g|гр|л|l|шт|pcs)\b/);
+  // no \b: it does not work next to Cyrillic letters in JS regexes
+  const m = title.toLowerCase().replace(/(\d),(\d)/g, '$1.$2').match(/(\d+(?:\.\d+)?)\s*(кг|kg|гр|г|g|л|l|шт|pcs)(?![a-zа-яё])/);
   if (!m) return null;
   const value = Number(m[1]);
   const u = m[2];
@@ -17,7 +18,7 @@ export function keyOf(title: string) {
   return title
     .toLowerCase()
     .replace(/[«»"(),.]/g, ' ')
-    .replace(/\d+(?:[.,]\d+)?\s*(кг|kg|г|g|гр|л|l|шт|pcs|мл)?\b/g, ' ')
+    .replace(/\d+(?:[.,]\d+)?\s*(кг|kg|гр|г|g|л|l|шт|pcs|мл)?(?![a-zа-яё])/g, ' ')
     .split(/\s+/)
     .filter((w) => w.length > 2)
     .slice(0, 3)
