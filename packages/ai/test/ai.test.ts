@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { cleanCatalogFallback, createAi, explainOfferFallback, extractPackSize, parsePrice, parseVat } from '../src/index.js';
+import { cleanCatalogFallback, createAi, explainOfferFallback, extractPackSize, normalizeProductsFallback, parsePrice, parseVat } from '../src/index.js';
 
 const offer = { productTitle: 'Наполнитель Cat\'s Best 10 л', intervalDays: 21, budgetPerOrder: 300_000, budgetPerMonth: 1_000_000, basedOn: 3 };
 
@@ -26,6 +26,16 @@ describe('text helpers', () => {
     expect(extractPackSize('Омега 60 таб')).toEqual({ value: 60, unit: 'pcs' });
     expect(extractPackSize('Корм 12 шт по 85 г')).toEqual({ value: 85, unit: 'g' });
     expect(extractPackSize('Lavazza Oro')).toBeNull();
+  });
+  test('product key excludes pack size; groups stay split by pack', () => {
+    const { groups } = normalizeProductsFallback(['RC Urinary 2кг', 'Роял Канин Уринари S/O 2 кг', 'Royal Canin Urinary 4 kg', 'Royal Canin Sterilised 2 кг']);
+    expect(groups).toHaveLength(3);
+    const [two, four, other] = groups;
+    expect(two.packSize).toEqual({ value: 2, unit: 'kg' });
+    expect(four.packSize).toEqual({ value: 4, unit: 'kg' });
+    expect(two.key).toBe(four.key);
+    expect(other.key).not.toBe(two.key);
+    expect(two.key).not.toMatch(/\d/);
   });
   test('prices are exact kopecks', () => {
     expect(parsePrice('1 290,50 ₽')).toBe(129050);
@@ -146,7 +156,7 @@ describe('LLM path', () => {
     const ok = await aiWith({ groups: [{ canonicalTitle: 'Royal Canin Urinary 2 кг', members: titles }] }).ai.normalizeProducts(titles);
     expect(ok.source).toBe('llm');
     expect(ok.result.groups[0]).toMatchObject({ members: titles, packSize: { value: 2, unit: 'kg' } });
-    expect(ok.result.groups[0].key).toMatch(/\|2kg$/);
+    expect(ok.result.groups[0].key).toBe(normalizeProductsFallback(['Royal Canin Urinary 4 кг']).groups[0].key);
     const lost = await aiWith({ groups: [{ canonicalTitle: 'x', members: [titles[0]] }] }).ai.normalizeProducts(titles);
     expect(lost.source).toBe('fallback');
   });

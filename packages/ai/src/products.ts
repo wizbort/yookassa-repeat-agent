@@ -8,11 +8,11 @@ export interface ProductGroup {
   packSize: PackSize | null;
 }
 
-/** Key computed by code from the canonical title, so it is stable whichever path grouped the titles. */
+/** Key computed by code from the tokens all members share, so it does not depend on which path grouped them. */
 export const groupOf = (members: string[], canonicalTitle?: string): ProductGroup => {
   const canonical = canonicalTitle ?? [...members].sort((a, b) => b.length - a.length)[0];
   const packSize = extractPackSize(canonical) ?? members.map(extractPackSize).find(Boolean) ?? null;
-  return { key: productKey(canonical, packSize), canonicalTitle: canonical, members, packSize };
+  return { key: productKey(...members), canonicalTitle: canonical, members, packSize };
 };
 
 export function normalizeProductsFallback(titles: string[]): { groups: ProductGroup[] } {

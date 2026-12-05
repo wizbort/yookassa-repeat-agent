@@ -19,7 +19,7 @@ Every method returns `{ result, source: 'llm' | 'fallback', error? }`. `error` s
 
 | Method | Result |
 |---|---|
-| `normalizeProducts(titles)` | `{ groups: [{ key, canonicalTitle, members, packSize }] }`. The key is computed by code (brand aliases, transliteration, phonetic tokens, pack size). |
+| `normalizeProducts(titles)` | `{ groups: [{ key, canonicalTitle, members, packSize }] }`. One group per pack size. The key is computed by code (brand aliases, transliteration, phonetic tokens) and excludes pack size: 2 kg and 4 kg of one product share it. |
 | `classifyPurchase(history)` | `{ kind: 'regular' \| 'one_off' \| 'gift', reason }` for one product's purchases. |
 | `parseReply(text, { items, nextDate, today? })` | `{ intent, args: { date?, days?, removeItems?, addItems?, qtyChanges? } }`. `date` is the new delivery date (YYYY-MM-DD). `days` is the shift from `nextDate`; the intent gives its direction. `qtyChanges` holds `{ item, qty }` (new amount) or `{ item, delta }` («ещё одну»). |
 | `explainOffer({ productTitle, intervalDays, budgetPerOrder, budgetPerMonth, basedOn })` | Short Russian text that ends with «Создать поручение?». Budgets are in kopecks. |

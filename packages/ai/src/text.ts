@@ -94,9 +94,11 @@ export function similarTitles(a: string[], b: string[]): boolean {
   return common / Math.max(a.length, b.length) >= 0.8 || (common === min && min >= 3);
 }
 
-export const productKey = (title: string, pack = extractPackSize(title)) => {
-  const base = packBase(pack);
-  return [...titleTokens(title)].sort().join('-') + (base ? `|${+base.v.toFixed(3)}${base.dim}` : '');
+/** Product key without pack size: «RC Urinary 2кг» and «Royal Canin Urinary 4 kg» share it (ARCHITECTURE: keys). */
+export const productKey = (...titles: string[]) => {
+  const sets = titles.map(titleTokens);
+  const common = sets[0].filter((t) => sets.every((s) => s.includes(t)));
+  return [...(common.length ? common : sets[0])].sort().join('-');
 };
 
 /** Crude Russian stem: «наполнителя»→«напол», «корма»→«корм», «воду»→«вод». */
