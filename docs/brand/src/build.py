@@ -32,8 +32,6 @@ def P(p):
 def shapes(tilt=TILT):
     """Ring path and arrowhead points in a 64x64 box, before centring."""
     ro, ri = RM + T / 2, RM - T / 2
-    ring = (f"M{P(pt(START, ro))}A{ro} {ro} 0 1 1 {P(pt(END, ro))}"
-            f"L{P(pt(END, ri))}A{ri} {ri} 0 1 0 {P(pt(START, ri))}z")
     bx, by = pt(END, RM)
     a = math.radians(END)
     tx, ty = math.cos(a), math.sin(a)                 # clockwise tangent
@@ -44,6 +42,21 @@ def shapes(tilt=TILT):
     vx, vy = -uy, ux
     b0x, b0y = bx - ux * 1.5, by - uy * 1.5           # overlap the ring a little: no seam
     head = [(b0x + vx * HW, b0y + vy * HW), (b0x + ux * h, b0y + uy * h), (b0x - vx * HW, b0y - vy * HW)]
+
+    # Cut the ring's end parallel to the arrowhead base (just inside the triangle), so no corner
+    # of the ring pokes out past the base and both wings look the same width.
+    qx, qy = b0x + ux * 0.8, b0y + uy * 0.8
+
+    def cut(r):
+        px, py = qx - 32, qy - 32
+        k = vx * px + vy * py
+        disc = math.sqrt(k * k - (px * px + py * py - r * r))
+        ex, ey = pt(END, r)
+        return min(((qx + vx * s, qy + vy * s) for s in (-k + disc, -k - disc)),
+                   key=lambda p: math.hypot(p[0] - ex, p[1] - ey))
+
+    ring = (f"M{P(pt(START, ro))}A{ro} {ro} 0 1 1 {P(cut(ro))}"
+            f"L{P(cut(ri))}A{ri} {ri} 0 1 0 {P(pt(START, ri))}z")
     return ring, head
 
 
