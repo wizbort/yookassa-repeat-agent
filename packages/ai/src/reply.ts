@@ -68,26 +68,32 @@ function findDate(t: string, today: string): string | undefined {
     if (!parts.y && d < today) d = iso(new Date(Date.UTC(++year, parts.m, parts.d)));
     return d;
   }
-  for (const [re, wd] of WEEKDAYS) {
-    if (!re.test(t)) continue;
-    const cur = toDate(today).getUTCDay();
-    return addDays(today, ((wd - cur + 7) % 7) || 7);
+  const nth = t.match(/(?<!\d)(\d{1,2})(?:-?го)?\s+числ/);
+  if (nth && +nth[1] >= 1 && +nth[1] <= 31) {
+    const [y, m] = today.split('-').map(Number);
+    const d = iso(new Date(Date.UTC(y, m - 1, +nth[1])));
+    return d < today ? iso(new Date(Date.UTC(y, m, +nth[1]))) : d;
   }
+  const nextWeekday = (wd: number) => addDays(today, ((wd - toDate(today).getUTCDay() + 7) % 7) || 7);
+  if (/после\s+выходн|следующ\S*\s+недел/.test(t)) return nextWeekday(1);
+  if (/выходн/.test(t)) return nextWeekday(6);
+  for (const [re, wd] of WEEKDAYS) if (re.test(t)) return nextWeekday(wd);
   return undefined;
 }
 
 /** Relative shift: «на 3 дня позже», «перенеси на неделю», «на пару дней раньше». */
 function findShift(t: string): number | undefined {
-  const m = t.match(new RegExp(`на\\s+(?:${NUM_RE}\\s+)?(дн\\S*|день|недел\\S*|месяц\\S*)`));
+  const m = t.match(new RegExp(`(?:на|подожд\\S*|отлож\\S*)\\s+(?:${NUM_RE}\\s+)?(дн\\S*|день|денек|недел\\S*|месяц\\S*)`));
   return m ? num(m[1]) * unitDays(m[2]) : undefined;
 }
 
-const CANCEL = /больше\s+не\s+(надо|нужно|присыл|привоз|вози|пиш|хочу)|отмен\S*\s+(\S+\s+)?(поручени|подписк|вс[её](?![а-я])|автозаказ|регулярн)|отпиш|отключ|не\s+хочу\s+больше|(?<!ещ[её]\s)хватит(?!\s+(на|до))|откаж|отказ\S*сь|удал\S*\s+(\S+\s+)?поручени|прекрат|unsubscribe/;
+const CANCEL = /больше\s+не\s+(надо|нужно|присыл|привоз|вози|пиш|хочу)|не\s+(привоз|присыл|вез|пиш)\S*\s+больше|^(стоп|stop)$|отмен\S*\s+(\S+\s+)?(поручени|подписк|вс[её](?![а-я])|автозаказ|регулярн)|отпиш|отключ|не\s+хочу\s+больше|(?<!ещ[её]\s)хватит(?!\s+(на|до))|откаж|отказ\S*сь|удал\S*\s+(\S+\s+)?поручени|прекрат|unsubscribe/;
 const REFUND = /верн\S*\s+(\S+\s+)?(деньг|средств|оплат)|возврат|не\s+(при|до)вез\S*|недовез|недолож|не\s+положил|не\s+(то|тот|та)(?![а-я])|брак|порван|просроч|разбит|испорч|дважды|два\s+раза\s+списал|лишн\S*\s+списал|списали\s+лишн/;
-const SKIP_STRONG = /пропуст|пропуск|в\s+этот\s+раз\s+не|отмен\S*\s+(этот\s+|эту\s+)?(заказ|доставк|поставк)|не\s+в\s+этот\s+раз/;
+const SKIP_STRONG = /^отмена$|пропуст|пропуск|в\s+этот\s+раз\s+не|отмен\S*\s+(этот\s+|эту\s+)?(заказ|доставк|поставк)|не\s+в\s+этот\s+раз/;
 const SKIP_WEAK = /^нет(?![а-я])|не\s+(надо|нужно|сейчас|вези|привоз|присыл)|пока\s+не|в\s+следующий\s+раз/;
 const EARLIER = /раньше|пораньше|срочно|побыстрее|быстрее|скорее|законч|кончил|кончает|на\s+исходе|не\s+осталось|почти\s+нет|уже\s+нет|вышел|вышла|вышло/;
 const POSTPONE = /перенес|перенос|позже|попозже|отлож|подожд|не\s+торопит|ещ[её]\s+(есть|осталось|много|полно|хватает|хватит)|пока\s+хватает|рановато|рано/;
+const AWAY = /в\s+отъезде|уезжа|уеду|не\s+будет\s+дома|меня\s+не\s+будет|не\s+смогу\s+(принять|встретить|забрать)|не\s+дома/;
 const NOT_MOVE = /не\s+(надо|нужно)\s+(перенос|переноси|менять|ничего\s+менять)/;
 const CONFIRM = /(^|[^а-яa-z])(да|ага|угу|ок|окей|ok|okay|хорошо|давай\S*|подтвержд\S*|согласн?\S*|конечно|везите|привозите|жду|отлично|супер|годится|пойд[её]т|ид[её]т|можно|принято|норм\S*)($|[^а-яa-z])|^\s*\+\s*$|👍|✅/;
 const EDIT_HINT = /замен|поменя|корзин|состав|убер|добав|исключ/;
@@ -111,7 +117,7 @@ function cartEdits(t: string, items: string[]): Pick<ReplyArgs, 'removeItems' | 
   const removeItems: string[] = [];
   const addItems: string[] = [];
   const qtyChanges: NonNullable<ReplyArgs['qtyChanges']> = [];
-  const removeRe = new RegExp(`(?:без|убер\\S*|удал\\S*|исключ\\S*|минус|не\\s+(?:надо|нужно|клад\\S*|кладите|вез\\S*|привоз\\S*))\\s+(.+?)${clauseEnd}`, 'g');
+  const removeRe = new RegExp(`(?:без|убер\\S*|удал\\S*|исключ\\S*|минус|больше\\s+не\\s+\\S+|не\\s+(?:надо|нужно|клад\\S*|кладите|вез\\S*|привоз\\S*))\\s+(.+?)${clauseEnd}`, 'g');
   for (const m of t.matchAll(removeRe)) {
     const item = findItem(m[1], items);
     if (item) removeItems.push(item);
@@ -151,12 +157,18 @@ export function parseReplyFallback(text: string, context: ReplyContext): ParsedR
   const today = context.today?.slice(0, 10) ?? localToday();
   const next = context.nextDate.slice(0, 10);
   if (!t) return { intent: 'other', args: {} };
-  if (CANCEL.test(t)) return { intent: 'cancel_mandate', args: {} };
+  const cart = cartEdits(t, context.items);
+  const dropsSome = (cart.removeItems ?? []).some((i) => context.items.includes(i)) && (cart.removeItems?.length ?? 0) < context.items.length;
+  if (CANCEL.test(t) && !dropsSome) return { intent: 'cancel_mandate', args: {} };
   if (REFUND.test(t)) return { intent: 'refund', args: {} };
   if (SKIP_STRONG.test(t)) return { intent: 'skip', args: {} };
 
-  const cart = cartEdits(t, context.items);
   const date = findDate(t, today);
+  if (AWAY.test(t)) {
+    // «меня не будет дома в пятницу» names the bad day, «в отъезде до 20 числа» — the earliest good one.
+    const d = date ? diffDays(date, next) : 0;
+    return { intent: 'postpone', args: { ...(d > 0 ? { date, days: d } : {}), ...cart } };
+  }
   if (date) {
     const d = diffDays(date, next);
     const intent = d < 0 ? 'earlier' : d > 0 ? 'postpone' : cart.removeItems || cart.addItems || cart.qtyChanges ? 'edit_cart' : 'confirm';

@@ -64,32 +64,34 @@ const BRAND_ALIASES: Record<string, string> = {
 const STOP = new Set([
   'для', 'и', 'с', 'со', 'в', 'на', 'по', 'от', 'из', 'the', 'for', 'and', 'with', 'of',
   'корм', 'корма', 'наполнитель', 'наполнителя', 'вода', 'кофе', 'напиток', 'товар',
-  'упаковка', 'уп', 'пакет', 'мешок', 'шт', 'pack', 'food',
+  'упаковка', 'уп', 'пакет', 'мешок', 'шт', 'pack', 'food', 'питьевая', 'питьевой', 'паучи', 'пауч', 'чай',
+  'витамины', 'бад',
 ]);
 
 /** Phonetic skeleton of a latin token: first letter + consonants, so «kanin»≈«canin», «urinari»≈«urinary». */
 function skeleton(t: string): string {
   if (/^\d/.test(t)) return t;
-  const s = t.replace(/wh/g, 'v').replace(/ph/g, 'f').replace(/w/g, 'v').replace(/x/g, 'ks')
-    .replace(/c/g, 'k').replace(/q/g, 'k').replace(/zh/g, 'j').replace(/sch/g, 'sh').replace(/tch/g, 'ch');
+  const s = t.replace(/wh/g, 'v').replace(/ph/g, 'f').replace(/qu/g, 'kv').replace(/w/g, 'v').replace(/x/g, 'ks')
+    .replace(/dzh/g, 'g').replace(/zh/g, 'j').replace(/sch/g, 'sh').replace(/tch/g, 'ch').replace(/ts/g, 'z')
+    .replace(/c/g, 'k').replace(/q/g, 'k');
   const rest = s.slice(1).replace(/[aeiouy]/g, '');
-  return (s[0] + rest).replace(/(.)\1+/g, '$1');
+  return (s[0].replace(/[aeiouy]/, 'a') + rest).replace(/(.)\1+/g, '$1');
 }
 
 /** Normalized tokens of a title without pack size, stop words and one-letter noise. */
 export function titleTokens(title: string): string[] {
-  const words = stripPackSize(title).split(/[^a-zа-я0-9]+/i).filter((w) => w && !STOP.has(w));
+  const words = stripPackSize(title).replace(/['’`]/g, '').split(/[^a-zа-я0-9]+/i).filter((w) => w && !STOP.has(w));
   const latin = words.map(translit).flatMap((w) => (BRAND_ALIASES[w] ?? w).split(' '));
   return [...new Set(latin.filter((w) => w.length > 1).map(skeleton))];
 }
 
-/** Same pack and tokens overlap enough: equal sets, ≥75% overlap, or a subset of ≥3 tokens. */
+/** Tokens overlap enough: ≥80% of the longer title, or the shorter one (≥3 tokens) is fully inside. */
 export function similarTitles(a: string[], b: string[]): boolean {
   if (!a.length || !b.length) return false;
   const B = new Set(b);
   const common = a.filter((t) => B.has(t)).length;
   const min = Math.min(a.length, b.length);
-  return common / Math.max(a.length, b.length) >= 0.75 || (common === min && min >= 3);
+  return common / Math.max(a.length, b.length) >= 0.8 || (common === min && min >= 3);
 }
 
 export const productKey = (title: string, pack = extractPackSize(title)) => {

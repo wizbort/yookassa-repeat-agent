@@ -1,0 +1,356 @@
+{
+  "context": {
+    "today": "2026-12-08",
+    "nextDate": "2026-12-11",
+    "items": [
+      "Корм Royal Canin Urinary S/O 2 кг",
+      "Наполнитель Cat's Best Original 10 л",
+      "Лакомство Dreamies с курицей 60 г"
+    ]
+  },
+  "cases": [
+    {
+      "text": "да",
+      "intent": "confirm"
+    },
+    {
+      "text": "ок",
+      "intent": "confirm"
+    },
+    {
+      "text": "Подтверждаю",
+      "intent": "confirm"
+    },
+    {
+      "text": "Да, везите",
+      "intent": "confirm"
+    },
+    {
+      "text": "👍",
+      "intent": "confirm"
+    },
+    {
+      "text": "хорошо, жду",
+      "intent": "confirm"
+    },
+    {
+      "text": "Ага, давайте",
+      "intent": "confirm"
+    },
+    {
+      "text": "+",
+      "intent": "confirm"
+    },
+    {
+      "text": "не надо ничего менять, всё ок",
+      "intent": "confirm"
+    },
+    {
+      "text": "привезите в пятницу",
+      "intent": "confirm",
+      "args": {
+        "date": "2026-12-11"
+      }
+    },
+    {
+      "text": "привезите завтра",
+      "intent": "earlier",
+      "args": {
+        "date": "2026-12-09",
+        "days": 2
+      }
+    },
+    {
+      "text": "Наполнитель уже закончился, можно раньше?",
+      "intent": "earlier"
+    },
+    {
+      "text": "срочно нужно, корм кончился",
+      "intent": "earlier"
+    },
+    {
+      "text": "можно в четверг?",
+      "intent": "earlier",
+      "args": {
+        "date": "2026-12-10"
+      }
+    },
+    {
+      "text": "послезавтра удобно",
+      "intent": "earlier",
+      "args": {
+        "date": "2026-12-10"
+      }
+    },
+    {
+      "text": "на 3 дня раньше",
+      "intent": "earlier",
+      "args": {
+        "days": 3,
+        "date": "2026-12-08"
+      }
+    },
+    {
+      "text": "перенеси на понедельник, без наполнителя",
+      "intent": "postpone",
+      "args": {
+        "date": "2026-12-14",
+        "removeItems": [
+          "Наполнитель Cat's Best Original 10 л"
+        ]
+      }
+    },
+    {
+      "text": "ещё много осталось, перенесите на неделю",
+      "intent": "postpone",
+      "args": {
+        "days": 7,
+        "date": "2026-12-18"
+      }
+    },
+    {
+      "text": "позже, на пару дней",
+      "intent": "postpone",
+      "args": {
+        "days": 2,
+        "date": "2026-12-13"
+      }
+    },
+    {
+      "text": "давайте в субботу",
+      "intent": "postpone",
+      "args": {
+        "date": "2026-12-12"
+      }
+    },
+    {
+      "text": "через 2 недели",
+      "intent": "postpone",
+      "args": {
+        "date": "2026-12-22"
+      }
+    },
+    {
+      "text": "через неделю",
+      "intent": "postpone",
+      "args": {
+        "date": "2026-12-15"
+      }
+    },
+    {
+      "text": "лучше 15 декабря",
+      "intent": "postpone",
+      "args": {
+        "date": "2026-12-15"
+      }
+    },
+    {
+      "text": "ещё есть, не торопитесь",
+      "intent": "postpone"
+    },
+    {
+      "text": "пропустите в этот раз",
+      "intent": "skip"
+    },
+    {
+      "text": "в этот раз не надо",
+      "intent": "skip"
+    },
+    {
+      "text": "нет",
+      "intent": "skip"
+    },
+    {
+      "text": "пока не нужно",
+      "intent": "skip"
+    },
+    {
+      "text": "без лакомства",
+      "intent": "edit_cart",
+      "args": {
+        "removeItems": [
+          "Лакомство Dreamies с курицей 60 г"
+        ]
+      }
+    },
+    {
+      "text": "уберите наполнитель",
+      "intent": "edit_cart",
+      "args": {
+        "removeItems": [
+          "Наполнитель Cat's Best Original 10 л"
+        ]
+      }
+    },
+    {
+      "text": "да, только без лакомства",
+      "intent": "edit_cart",
+      "args": {
+        "removeItems": [
+          "Лакомство Dreamies с курицей 60 г"
+        ]
+      }
+    },
+    {
+      "text": "две пачки корма",
+      "intent": "edit_cart",
+      "args": {
+        "qtyChanges": [
+          {
+            "item": "Корм Royal Canin Urinary S/O 2 кг",
+            "qty": 2
+          }
+        ]
+      }
+    },
+    {
+      "text": "добавьте ещё пачку корма",
+      "intent": "edit_cart",
+      "args": {
+        "qtyChanges": [
+          {
+            "item": "Корм Royal Canin Urinary S/O 2 кг",
+            "delta": 1
+          }
+        ]
+      }
+    },
+    {
+      "text": "добавьте игрушку-мышку",
+      "intent": "edit_cart"
+    },
+    {
+      "text": "больше не надо",
+      "intent": "cancel_mandate"
+    },
+    {
+      "text": "Отмените поручение, пожалуйста",
+      "intent": "cancel_mandate"
+    },
+    {
+      "text": "отпишите меня",
+      "intent": "cancel_mandate"
+    },
+    {
+      "text": "хватит присылать",
+      "intent": "cancel_mandate"
+    },
+    {
+      "text": "Отказываюсь от доставок",
+      "intent": "cancel_mandate"
+    },
+    {
+      "text": "верните деньги, привезли не тот корм",
+      "intent": "refund"
+    },
+    {
+      "text": "наполнитель не довезли",
+      "intent": "refund"
+    },
+    {
+      "text": "пакет порван, хочу возврат",
+      "intent": "refund"
+    },
+    {
+      "text": "а сколько это будет стоить?",
+      "intent": "other"
+    },
+    {
+      "text": "кто это?",
+      "intent": "other"
+    },
+    {
+      "text": "Да, конечно",
+      "intent": "confirm"
+    },
+    {
+      "text": "Везите как обычно",
+      "intent": "confirm"
+    },
+    {
+      "text": "я в отъезде до 20 числа",
+      "intent": "postpone",
+      "args": {
+        "date": "2026-12-20"
+      }
+    },
+    {
+      "text": "можно на следующей неделе?",
+      "intent": "postpone",
+      "args": {
+        "date": "2026-12-14"
+      }
+    },
+    {
+      "text": "давай после выходных",
+      "intent": "postpone",
+      "args": {
+        "date": "2026-12-14"
+      }
+    },
+    {
+      "text": "на выходных удобно",
+      "intent": "postpone",
+      "args": {
+        "date": "2026-12-12"
+      }
+    },
+    {
+      "text": "меня не будет дома в пятницу",
+      "intent": "postpone"
+    },
+    {
+      "text": "Подождите недельку",
+      "intent": "postpone",
+      "args": {
+        "days": 7,
+        "date": "2026-12-18"
+      }
+    },
+    {
+      "text": "корма 3 шт",
+      "intent": "edit_cart",
+      "args": {
+        "qtyChanges": [
+          {
+            "item": "Корм Royal Canin Urinary S/O 2 кг",
+            "qty": 3
+          }
+        ]
+      }
+    },
+    {
+      "text": "кошка не ест этот корм, замените на другой",
+      "intent": "edit_cart"
+    },
+    {
+      "text": "Я больше не покупаю этот корм",
+      "intent": "edit_cart",
+      "args": {
+        "removeItems": [
+          "Корм Royal Canin Urinary S/O 2 кг"
+        ]
+      }
+    },
+    {
+      "text": "Не привозите больше никогда",
+      "intent": "cancel_mandate"
+    },
+    {
+      "text": "стоп",
+      "intent": "cancel_mandate"
+    },
+    {
+      "text": "не, не надо",
+      "intent": "skip"
+    },
+    {
+      "text": "спасибо, всё пришло",
+      "intent": "other"
+    },
+    {
+      "text": "а когда привезёте?",
+      "intent": "other"
+    }
+  ]
+}
