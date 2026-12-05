@@ -51,6 +51,10 @@ export const hasContact = (b: Buyer) => !!((b.contact as { email?: string }).ema
 
 export type RawRow = Record<string, string | number | null | undefined>;
 
+/** ai.productKey can return '' (e.g. «Вода питьевая 19 л»); then the title without pack size is the key. */
+export const keyOf = (title: string) =>
+  productKey(title) || title.toLowerCase().replace(/ё/g, 'е').replace(/\d+(?:[.,]\d+)?\s*(кг|г|л|мл|шт|литр\S*)?/g, ' ').replace(/[^a-zа-я]+/g, '-').replace(/^-|-$/g, '');
+
 export async function importCatalog(ctx: Ctx, shop: ShopRow, input: { csv?: string; rows?: RawRow[] }) {
   const raw = input.rows ?? (input.csv ? parseCsv(input.csv) : []);
   const rows = raw.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v === null || v === undefined ? '' : String(v)])));
@@ -61,7 +65,7 @@ export async function importCatalog(ctx: Ctx, shop: ShopRow, input: { csv?: stri
       const row = {
         sku: p.sku,
         title: p.title,
-        normalizedKey: productKey(p.title),
+        normalizedKey: keyOf(p.title),
         packSize: p.packSize,
         price: p.price,
         category: p.category,
