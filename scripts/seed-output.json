@@ -1,0 +1,314 @@
+{
+  "generatedAt": "2026-12-05T19:07:33.838Z",
+  "note": "Demo history in the YooKassa test shop. amount/price in kopecks; intendedDate is the purchase date the app should use (YooKassa created_at is the seeding time).",
+  "buyers": {
+    "anna": {
+      "name": "Анна",
+      "shop": "pets",
+      "shopName": "Хвост и Миска",
+      "contact": {
+        "email": "anna.demo@example.com"
+      },
+      "paymentMethodId": "32a674be-000f-5001-8000-1ec65cb73c33",
+      "payments": [
+        {
+          "paymentId": "32a674be-000f-5001-8000-1ec65cb73c33",
+          "status": "succeeded",
+          "amount": 388000,
+          "intendedDate": "2026-09-04",
+          "kind": "first",
+          "items": [
+            {
+              "title": "Royal Canin Urinary S/O 2 кг",
+              "price": 299000,
+              "qty": 1
+            },
+            {
+              "title": "Наполнитель комкующийся 10 л",
+              "price": 89000,
+              "qty": 1
+            }
+          ]
+        },
+        {
+          "paymentId": "32a678a8-000f-5001-8000-1e0a3ae50857",
+          "status": "succeeded",
+          "amount": 388000,
+          "intendedDate": "2026-10-03",
+          "kind": "repeat",
+          "items": [
+            {
+              "title": "RC Urinary 2кг",
+              "price": 299000,
+              "qty": 1
+            },
+            {
+              "title": "Наполнитель комк. 10л",
+              "price": 89000,
+              "qty": 1
+            }
+          ]
+        },
+        {
+          "paymentId": "32a678a9-000f-5001-9000-1311c0dddf7a",
+          "status": "succeeded",
+          "amount": 578000,
+          "intendedDate": "2026-10-31",
+          "kind": "repeat",
+          "items": [
+            {
+              "title": "Роял Канин Уринари 2 кг",
+              "price": 289000,
+              "qty": 2
+            }
+          ]
+        },
+        {
+          "paymentId": "32a678aa-000f-5001-8000-15fca405dbb1",
+          "status": "succeeded",
+          "amount": 203000,
+          "intendedDate": "2026-11-23",
+          "kind": "repeat",
+          "items": [
+            {
+              "title": "Наполнитель комкующийся 10 л",
+              "price": 89000,
+              "qty": 2
+            },
+            {
+              "title": "Игрушка-мышь",
+              "price": 25000,
+              "qty": 1
+            }
+          ]
+        }
+      ]
+    },
+    "mikhail": {
+      "name": "Михаил",
+      "shop": "pets",
+      "shopName": "Хвост и Миска",
+      "contact": {
+        "email": "mikhail.demo@example.com"
+      },
+      "paymentMethodId": "32a674be-000f-5001-9000-16465fe98570",
+      "payments": [
+        {
+          "paymentId": "32a674be-000f-5001-9000-16465fe98570",
+          "status": "succeeded",
+          "amount": 249000,
+          "intendedDate": "2026-09-26",
+          "kind": "first",
+          "items": [
+            {
+              "title": "Purina Pro Plan Medium Adult 3 кг",
+              "price": 249000,
+              "qty": 1
+            }
+          ]
+        },
+        {
+          "paymentId": "32a678ab-000f-5001-9000-1d84718b798c",
+          "status": "succeeded",
+          "amount": 288000,
+          "intendedDate": "2026-10-19",
+          "kind": "repeat",
+          "items": [
+            {
+              "title": "ProPlan Medium Adult курица 3кг",
+              "price": 249000,
+              "qty": 1
+            },
+            {
+              "title": "Лакомство дентальное 7 шт",
+              "price": 39000,
+              "qty": 1
+            }
+          ]
+        },
+        {
+          "paymentId": "32a678ac-000f-5001-a000-18bf197dbcd0",
+          "status": "succeeded",
+          "amount": 255000,
+          "intendedDate": "2026-11-10",
+          "kind": "repeat",
+          "items": [
+            {
+              "title": "Про План Медиум Эдалт 3 кг",
+              "price": 255000,
+              "qty": 1
+            }
+          ]
+        },
+        {
+          "paymentId": "32a678ad-000f-5000-b000-157b2bf9ae40",
+          "status": "succeeded",
+          "amount": 294000,
+          "intendedDate": "2026-12-02",
+          "kind": "repeat",
+          "items": [
+            {
+              "title": "Purina Pro Plan Medium Adult 3 кг",
+              "price": 255000,
+              "qty": 1
+            },
+            {
+              "title": "Лакомство дентальное 7 шт",
+              "price": 39000,
+              "qty": 1
+            }
+          ]
+        }
+      ]
+    },
+    "olga": {
+      "name": "Ольга",
+      "shop": "water",
+      "shopName": "Родник 19",
+      "contact": {
+        "email": "olga.demo@example.com"
+      },
+      "paymentMethodId": "32a674bf-000f-5001-8000-1c53c8669518",
+      "payments": [
+        {
+          "paymentId": "32a674bf-000f-5001-8000-1c53c8669518",
+          "status": "succeeded",
+          "amount": 123000,
+          "intendedDate": "2026-10-10",
+          "kind": "first",
+          "items": [
+            {
+              "title": "Вода питьевая 19 л",
+              "price": 39000,
+              "qty": 2
+            },
+            {
+              "title": "Помпа механическая",
+              "price": 45000,
+              "qty": 1
+            }
+          ]
+        },
+        {
+          "paymentId": "32a678ae-000f-5000-b000-12affae417cb",
+          "status": "succeeded",
+          "amount": 78000,
+          "intendedDate": "2026-10-24",
+          "kind": "repeat",
+          "items": [
+            {
+              "title": "Вода 19л",
+              "price": 39000,
+              "qty": 2
+            }
+          ]
+        },
+        {
+          "paymentId": "32a678af-000f-5001-8000-15ca01f702c0",
+          "status": "succeeded",
+          "amount": 78000,
+          "intendedDate": "2026-11-08",
+          "kind": "repeat",
+          "items": [
+            {
+              "title": "Бутыль воды 19 литров",
+              "price": 39000,
+              "qty": 2
+            }
+          ]
+        },
+        {
+          "paymentId": "32a678b0-000f-5001-9000-1b01282be6f0",
+          "status": "succeeded",
+          "amount": 82000,
+          "intendedDate": "2026-11-22",
+          "kind": "repeat",
+          "items": [
+            {
+              "title": "Вода питьевая 19 л",
+              "price": 41000,
+              "qty": 2
+            }
+          ]
+        }
+      ]
+    },
+    "sergey": {
+      "name": "Сергей (офис)",
+      "shop": "water",
+      "shopName": "Родник 19",
+      "contact": {
+        "email": "sergey.office.demo@example.com"
+      },
+      "paymentMethodId": "32a674bf-000f-5001-9000-18134dbff974",
+      "payments": [
+        {
+          "paymentId": "32a674bf-000f-5001-9000-18134dbff974",
+          "status": "succeeded",
+          "amount": 171000,
+          "intendedDate": "2026-10-31",
+          "kind": "first",
+          "items": [
+            {
+              "title": "Вода питьевая 19 л",
+              "price": 39000,
+              "qty": 4
+            },
+            {
+              "title": "Стаканчики 100 шт",
+              "price": 15000,
+              "qty": 1
+            }
+          ]
+        },
+        {
+          "paymentId": "32a678b1-000f-5001-9000-1204de20f407",
+          "status": "succeeded",
+          "amount": 156000,
+          "intendedDate": "2026-11-11",
+          "kind": "repeat",
+          "items": [
+            {
+              "title": "Вода 19 л",
+              "price": 39000,
+              "qty": 4
+            }
+          ]
+        },
+        {
+          "paymentId": "32a678b2-000f-5001-9000-1d4307d5ed20",
+          "status": "succeeded",
+          "amount": 205000,
+          "intendedDate": "2026-11-23",
+          "kind": "repeat",
+          "items": [
+            {
+              "title": "Вода питьевая 19л",
+              "price": 41000,
+              "qty": 5
+            }
+          ]
+        },
+        {
+          "paymentId": "32a678b4-000f-5000-b000-1c7257c3f019",
+          "status": "succeeded",
+          "amount": 179000,
+          "intendedDate": "2026-12-03",
+          "kind": "repeat",
+          "items": [
+            {
+              "title": "Вода 19 л",
+              "price": 41000,
+              "qty": 4
+            },
+            {
+              "title": "Стаканчики 100 шт",
+              "price": 15000,
+              "qty": 1
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
