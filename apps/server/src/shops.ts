@@ -153,7 +153,7 @@ export function joinShop(ctx: Ctx, code: string, b: { buyer?: Buyer; telegramId?
   } else if (contact) buyer = setContact(ctx, buyer.id, contact);
   if (!isMember(ctx.db, buyer.id, shop.id)) {
     insert(ctx.db, 'memberships', { buyerId: buyer.id, shopId: shop.id, joinedAt: nowIso(ctx) });
-    logEvent(ctx, 'buyer', 'buyer.joined', `${buyer.name} подключился к «${shop.name}» по ссылке-приглашению`, {}, { shopId: shop.id, buyerId: buyer.id });
+    logEvent(ctx, 'buyer', 'buyer.joined', `Новый покупатель «${shop.name}» по ссылке-приглашению (${buyer.name})`, {}, { shopId: shop.id, buyerId: buyer.id });
   }
   return { buyer, shop: shopPublic(ctx, shop), token: buyerToken(buyer.id, ctx.config.appSecret) };
 }

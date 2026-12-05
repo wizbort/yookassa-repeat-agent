@@ -92,7 +92,7 @@ export async function mandateAction(
     update(ctx.db, 'mandates', id, patch);
     const after = mandateById(ctx.db, id)!;
     if (action === 'accept') {
-      logEvent(ctx, 'buyer', 'mandate.accepted', `${buyer.name} создал поручение: до ${rub(after.budgetPerOrder)} за раз, до ${rub(after.budgetPerMonth)} в месяц`, {}, r);
+      logEvent(ctx, 'buyer', 'mandate.accepted', `Поручение создано (${buyer.name}): до ${rub(after.budgetPerOrder)} за раз, до ${rub(after.budgetPerMonth)} в месяц`, {}, r);
       await tellBuyer(
         ctx,
         buyer,
@@ -102,7 +102,7 @@ export async function mandateAction(
         [],
         r,
       );
-    } else logEvent(ctx, 'buyer', 'mandate.edited', `${buyer.name} изменил поручение`, { budgetPerOrder: after.budgetPerOrder, budgetPerMonth: after.budgetPerMonth, items: !!patch.items }, r);
+    } else logEvent(ctx, 'buyer', 'mandate.edited', `Поручение изменено (${buyer.name})`, { budgetPerOrder: after.budgetPerOrder, budgetPerMonth: after.budgetPerMonth, items: !!patch.items }, r);
     if (patch.items) {
       // a planned, not yet reminded order follows the new basket
       for (const o of many<OrderRow>(ctx.db, `SELECT * FROM orders WHERE mandate_id = ? AND status = 'scheduled'`, id)) {
@@ -115,8 +115,8 @@ export async function mandateAction(
 
   const status = action === 'resume' ? 'active' : action === 'pause' ? 'paused' : 'cancelled';
   update(ctx.db, 'mandates', id, { status, nextOrderAt: status === 'cancelled' ? null : m.nextOrderAt });
-  const what = { pause: 'поставил поручение на паузу', resume: 'возобновил поручение', cancel: 'отменил поручение', decline: 'отказался от предложения' }[action];
-  logEvent(ctx, 'buyer', `mandate.${action}`, `${buyer.name} ${what}`, {}, r);
+  const what = { pause: 'Поручение на паузе', resume: 'Поручение возобновлено', cancel: 'Поручение отменено', decline: 'Предложение отклонено' }[action];
+  logEvent(ctx, 'buyer', `mandate.${action}`, `${what} (${buyer.name})`, {}, r);
   if (status !== 'active') {
     // 376-FZ: after a refusal the saved method is not used again; nothing unpaid stays open
     for (const o of many<OrderRow>(ctx.db, `SELECT * FROM orders WHERE mandate_id = ? AND status IN ('scheduled','reminded','confirmed','stock_confirmed','failed','invoiced')`, id))
@@ -246,11 +246,11 @@ export async function handleSilence(ctx: Ctx) {
     const buyer = buyerById(ctx.db, o.buyerId)!;
     if (r.order.status === 'skipped') {
       moveOrder(ctx, o, 'skip', { missedReminders: r.order.missedReminders, note: 'silence' });
-      logEvent(ctx, 'agent', 'order.silence', `${buyer.name} не ответил дважды — цикл пропущен, ничего не списано`, {}, refs(o));
+      logEvent(ctx, 'agent', 'order.silence', `Второй раз нет ответа от покупателя (${buyer.name}) — цикл пропущен, ничего не списано`, {}, refs(o));
       await tellBuyer(ctx, buyer, `Ответа нет — пропускаем этот раз, ничего не списали. Следующий заказ — около ${ruDate(r.mandate.nextOrderAt!)}.`, [], refs(o));
     } else {
       update(ctx.db, 'orders', o.id, { missedReminders: r.order.missedReminders, scheduledFor: r.order.scheduledFor, remindedAt: now.toISOString(), updatedAt: now.toISOString() });
-      logEvent(ctx, 'agent', 'order.silence', `${buyer.name} не ответил — ничего не списали, предложили следующий слот`, {}, refs(o));
+      logEvent(ctx, 'agent', 'order.silence', `Нет ответа от покупателя (${buyer.name}) — ничего не списали, предложили следующий слот`, {}, refs(o));
       await sendReminder(ctx, orderById(ctx.db, o.id)!, m, 'Не дождались ответа — ничего не списали и не повезли. Как запасы?');
     }
   }
@@ -314,7 +314,7 @@ export async function orderAction(
       if (['paid', 'delivering'].includes(o.status)) return refund(ctx, o, o.total, 'Отмена заказа');
       if (!['scheduled', 'reminded', 'confirmed', 'stock_confirmed', 'failed', 'invoiced'].includes(o.status)) throw new HttpError(409, 'Заказ уже нельзя отменить');
       o = moveOrder(ctx, o, 'cancel', { note: 'buyer_cancel' });
-      logEvent(ctx, actor, 'order.cancelled', `${buyer.name} отменил заказ — ничего не списано`, {}, refs(o));
+      logEvent(ctx, actor, 'order.cancelled', `Заказ отменён покупателем (${buyer.name}) — ничего не списано`, {}, refs(o));
       await tellBuyer(ctx, buyer, 'Заказ отменён, ничего не списано.', [], refs(o));
       return o;
     case 'refund':
@@ -352,7 +352,7 @@ async function editCart(ctx: Ctx, o: OrderRow, args: { removeItems?: string[]; q
   });
   if (!items.length) return orderAction(ctx, o.id, 'skip');
   update(ctx.db, 'orders', o.id, { items, total: sumItems(items), updatedAt: nowIso(ctx) });
-  logEvent(ctx, 'buyer', 'order.cart_edited', `${buyer.name} поправил корзину текстом — сумма пересчитана`, {}, refs(o));
+  logEvent(ctx, 'buyer', 'order.cart_edited', `Корзина исправлена текстом (${buyer.name}) — сумма пересчитана`, {}, refs(o));
   const after = orderById(ctx.db, o.id)!;
   await sendReminder(ctx, after, m, 'Корзину поправили.');
   return after;

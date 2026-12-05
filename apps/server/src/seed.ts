@@ -185,6 +185,8 @@ async function seedBuyers(ctx: Ctx, shopKey: ShopKey, shop: ShopRow, out: SeedOu
 export async function seedDemo(ctx: Ctx, out: SeedOutput = {}, opts: { water?: boolean } = {}) {
   if (one(ctx.db, `SELECT id FROM shops WHERE invite_code = 'hvost'`)) return false;
   const { shop, adminToken } = insertShop(ctx, 'pets', addDays(nowIso(ctx), -90));
+  logEvent(ctx, 'shop', 'shop.connected', `Магазин «${shop.name}» подключён: токен ЮKassa + прайс, наличие из МойСклада`, { category: shop.category, stockMode: shop.stockMode }, { shopId: shop.id });
+  logEvent(ctx, 'agent', 'catalog.cleaned', `ИИ разобрал прайс: ${SHOPS.pets.products.length} товаров, фасовка и данные для чека извлечены`, {}, { shopId: shop.id });
   const real = await seedBuyers(ctx, 'pets', shop, out);
   logEvent(ctx, 'system', 'demo.seeded', `Демо: «${shop.name}», история покупок ${real ? 'из реальных тестовых платежей ЮKassa' : 'смоделирована'}`, { real }, { shopId: shop.id });
   if (opts.water) await connectSecondShop(ctx, out);

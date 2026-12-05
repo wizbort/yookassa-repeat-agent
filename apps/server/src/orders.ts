@@ -152,7 +152,7 @@ export async function checkout(ctx: Ctx, buyer: Buyer, input: { shopId: string; 
   const pay = await yk(ctx, shop, refs).createPayment({ amount: order.total, description: `Заказ в «${shop.name}»`.slice(0, 128), receipt, savePaymentMethod: 'required' });
   update(ctx.db, 'orders', order.id, { paymentId: pay.id, confirmationUrl: pay.confirmationUrl ?? null });
   logPayment(ctx.db, { id: pay.id, kind: 'initial', buyerId: buyer.id, shopId: shop.id, orderId: order.id, amount: order.total, status: pay.status, createdAt: now });
-  logEvent(ctx, 'buyer', 'storefront.checkout', `${buyer.name} оформил заказ на витрине на ${rub(order.total)} — оплата с сохранением способа оплаты`, { total: order.total }, refs);
+  logEvent(ctx, 'buyer', 'storefront.checkout', `Заказ на витрине на ${rub(order.total)} (${buyer.name}) — оплата с сохранением способа оплаты`, { total: order.total }, refs);
   if (pay.status === 'succeeded') await settlePaid(ctx, orderById(ctx.db, order.id)!, pay);
   return { orderId: order.id, paymentId: pay.id, confirmationUrl: pay.confirmationUrl ?? null };
 }
@@ -172,7 +172,7 @@ export async function settlePaid(ctx: Ctx, order: OrderRow, pay: { id: string; p
   recordPurchase(ctx, { shopId: order.shopId, buyerId: order.buyerId, paymentId: pay.id, items: order.items, paidAt: now, source: order.mandateId ? 'mandate' : 'storefront' });
   const buyer = buyerById(ctx.db, order.buyerId)!;
   const shop = shopById(ctx.db, order.shopId)!;
-  logEvent(ctx, 'agent', 'payment.succeeded', order.mandateId ? `Списано ${rub(order.total)} по сохранённому способу оплаты с чеком 54-ФЗ` : `${buyer.name} оплатил ${rub(order.total)}, способ оплаты сохранён`, { amount: order.total }, refs);
+  logEvent(ctx, 'agent', 'payment.succeeded', order.mandateId ? `Списано ${rub(order.total)} по сохранённому способу оплаты с чеком 54-ФЗ` : `Оплачено ${rub(order.total)} (${buyer.name}), способ оплаты сохранён`, { amount: order.total }, refs);
   if (order.mandateId) planAfterDelivery(ctx, mandateById(ctx.db, order.mandateId)!, order);
   await tellBuyer(ctx, buyer, `Оплачено ${rub(order.total)} в «${shop.name}». Чек 54-ФЗ придёт на ${'email' in buyer.contact ? buyer.contact.email : '+' + buyer.contact.phone}. Магазин передаёт заказ в доставку.`, [], refs);
   const lines = order.items.map((i) => `• ${productById(ctx.db, i.productId)?.title} × ${i.qty}`).join('\n');
