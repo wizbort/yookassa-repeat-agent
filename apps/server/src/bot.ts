@@ -48,7 +48,7 @@ const fallbackLinks = (rows: Button[][] = []) =>
 
 /** Web link with a signed buyer token: works outside Telegram too (Telegram is throttled in Russia). */
 const webLink = (ctx: Ctx, inviteCode: string, buyerId: string) =>
-  `${ctx.config.publicUrl}/s/${inviteCode}?t=${buyerToken(buyerId, ctx.config.appSecret, ctx.clock.now())}`;
+  `${ctx.config.publicUrl}/s/${inviteCode}?t=${buyerToken(buyerId, ctx.config.appSecret)}`;
 
 function storefrontButton(ctx: Ctx, shop: { inviteCode: string; name: string }, buyerId: string) {
   const kb = new InlineKeyboard();

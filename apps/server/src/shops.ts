@@ -151,7 +151,7 @@ export function joinShop(ctx: Ctx, code: string, b: { buyer?: Buyer; telegramId?
     insert(ctx.db, 'memberships', { buyerId: buyer.id, shopId: shop.id, joinedAt: nowIso(ctx) });
     logEvent(ctx, 'buyer', 'buyer.joined', `${buyer.name} подключился к «${shop.name}» по ссылке-приглашению`, {}, { shopId: shop.id, buyerId: buyer.id });
   }
-  return { buyer, shop: shopPublic(ctx, shop), token: buyerToken(buyer.id, ctx.config.appSecret, ctx.clock.now()) };
+  return { buyer, shop: shopPublic(ctx, shop), token: buyerToken(buyer.id, ctx.config.appSecret) };
 }
 
 export function buyerShops(ctx: Ctx, buyerId: string) {

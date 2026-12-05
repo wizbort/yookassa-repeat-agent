@@ -79,11 +79,17 @@ describe('API', () => {
     expect((await call('POST', `/api/mandates/${m.id}/pause`, {}, t)).body.status).toBe('active'); // toggles
   });
 
-  it('order action returns {order, mandate, message}', async () => {
-    const { ctx, call, clock } = await setup();
+  it('order action returns {order, mandate, message}; link tokens survive the demo fast-forward', async () => {
+    const { ctx, call } = await setup();
     await seedDemo(ctx);
-    const maria = ctx.db.get<{ id: string }>(`SELECT id FROM buyers WHERE name = 'Мария'`)!.id;
-    const t = buyerToken(maria, 'test-secret', clock.now());
+    const mariaId = () => ctx.db.get<{ id: string }>(`SELECT id FROM buyers WHERE name = 'Мария'`)!.id;
+    const old = buyerToken(mariaId(), 'test-secret');
+    await call('POST', '/api/demo/simulate', { action: 'advance', days: 40 });
+    expect((await call('GET', '/api/buyers/me', undefined, old)).status).toBe(200); // expiry is wall-clock time
+    await call('POST', '/api/demo/simulate', { action: 'reset' });
+    expect((await call('GET', '/api/buyers/me', undefined, old)).status).toBe(401); // reset removed that buyer
+
+    const t = buyerToken(mariaId(), 'test-secret');
     await call('POST', '/api/demo/simulate', { action: 'advance', days: 1.5 });
     const [m] = (await call('GET', '/api/buyers/me/mandates', undefined, t)).body;
     expect(m.nextOrder.status).toBe('reminded');

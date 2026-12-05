@@ -10,19 +10,20 @@ const b64 = (b: Buffer) => b.toString('base64url');
 const sign = (data: string, secret: string) => b64(createHmac('sha256', secret).update(data).digest());
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
-export function buyerToken(buyerId: string, secret: string, now: Date, ttlDays = 30) {
+// Expiry is wall-clock time, never the demo clock (fast-forwarding must not expire links).
+export function buyerToken(buyerId: string, secret: string, now = new Date(), ttlDays = 30) {
   const exp = Math.floor(now.getTime() / 1000) + ttlDays * 86_400;
   return `${buyerId}.${exp}.${sign(`buyer:${buyerId}.${exp}`, secret)}`;
 }
 
-export function verifyBuyerToken(token: string, secret: string, now: Date): string | null {
+export function verifyBuyerToken(token: string, secret: string, now = new Date()): string | null {
   const [id, exp, sig] = token.split('.');
   if (!id || !exp || !sig || !same(sig, sign(`buyer:${id}.${exp}`, secret))) return null;
   return Number(exp) * 1000 > now.getTime() ? id : null;
 }
 
 /** https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app */
-export function verifyInitData(initData: string, botToken: string, now: Date, maxAgeSec = 86_400): { id: number; first_name?: string } | null {
+export function verifyInitData(initData: string, botToken: string, now = new Date(), maxAgeSec = 86_400): { id: number; first_name?: string } | null {
   if (!botToken) return null;
   const params = new URLSearchParams(initData);
   const hash = params.get('hash');
@@ -48,7 +49,7 @@ const bearer = (req: FastifyRequest) => /^Bearer (.+)$/.exec(req.headers.authori
 /** Telegram user from initData, if the request came from the Mini App. */
 export function telegramUser(ctx: Ctx, req: FastifyRequest) {
   const initData = req.headers['x-telegram-init-data'];
-  return typeof initData === 'string' ? verifyInitData(initData, ctx.config.botToken, ctx.clock.now()) : null;
+  return typeof initData === 'string' ? verifyInitData(initData, ctx.config.botToken) : null;
 }
 
 /** The buyer is identified by the request's auth, never by the body. */
@@ -57,7 +58,7 @@ export function buyerFrom(ctx: Ctx, req: FastifyRequest, required = true) {
   let buyer = tg ? buyerByTelegram(ctx.db, tg.id) : undefined;
   const t = bearer(req);
   if (!buyer && t) {
-    const id = verifyBuyerToken(t, ctx.config.appSecret, ctx.clock.now());
+    const id = verifyBuyerToken(t, ctx.config.appSecret);
     buyer = id ? buyerById(ctx.db, id) : undefined;
   }
   if (!buyer && required) throw new HttpError(401, 'Нет доступа — откройте ссылку из бота ещё раз');

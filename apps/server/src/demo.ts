@@ -55,7 +55,7 @@ const TOOL_TITLE: Record<string, string> = {
   create_refund: 'MCP ЮKassa: возврат',
   get_receipts: 'MCP ЮKassa: чек 54-ФЗ',
 };
-const TOOL_STEP: Record<string, number> = { create_invoice: 5, get_invoice: 5, create_refund: 5 };
+const TOOL_STEP: Record<string, number> = { create_invoice: 5, create_refund: 5 };
 
 type Ev = EventRow & { shopName: string | null };
 
@@ -65,15 +65,18 @@ export function timeline(ctx: Ctx, limit = 200) {
     `SELECT e.*, s.name AS shop_name FROM events e LEFT JOIN shops s ON s.id = e.shop_id
      WHERE (e.shop_id IS NULL OR e.shop_id IN ${DEMO_SHOPS}) AND e.type NOT LIKE 'message.%' AND e.type NOT LIKE 'core.%'
        AND (json_extract(e.payload, '$.title') IS NOT NULL OR e.type = 'mcp.call')
-       AND NOT (e.type = 'mcp.call' AND json_extract(e.payload, '$.tool') IN ('get_payments','get_refunds') )
+       AND NOT (e.type = 'mcp.call' AND json_extract(e.payload, '$.tool') IN ('get_payments','get_refunds'))
+       -- polls are shown once they have news
+       AND NOT (e.type = 'mcp.call' AND json_extract(e.payload, '$.tool') LIKE 'get_%' AND json_extract(e.payload, '$.status') NOT IN ('succeeded','canceled','error'))
      ORDER BY e.rowid DESC LIMIT ?`,
     limit,
   ).reverse();
   let step = 1;
+  const byOrder = new Map<string, number>();
   const events = rows.map((e) => {
     const p = e.payload as Record<string, any>;
     if (e.type === 'mcp.call') {
-      step = TOOL_STEP[p.tool] ?? Math.max(step, 2);
+      step = TOOL_STEP[p.tool] ?? (e.orderId && byOrder.get(e.orderId)) ?? Math.max(step, 2);
       return {
         id: e.id,
         at: e.at,
@@ -86,6 +89,7 @@ export function timeline(ctx: Ctx, limit = 200) {
       };
     }
     step = e.type === 'shop.connected' && p.second ? 6 : (STEP[e.type] ?? step);
+    if (e.orderId) byOrder.set(e.orderId, step);
     const sim = e.orderId && one<OrderRow>(ctx.db, 'SELECT payment_id FROM orders WHERE id = ?', e.orderId)?.paymentId?.startsWith('sim-');
     return { id: e.id, at: e.at, actor: e.actor, step, title: String(p.title), detail: e.shopName ?? undefined, real: !(e.type.startsWith('demo.') || sim) };
   });
@@ -132,7 +136,7 @@ export function registerDemoRoutes(app: FastifyInstance, ctx: Ctx) {
       name: b.name,
       shop: b.shopName,
       contact: mask(b.contact.email ?? b.contact.phone ?? ''),
-      link: `${ctx.config.publicUrl}/s/${b.inviteCode}?t=${buyerToken(b.id, ctx.config.appSecret, ctx.clock.now(), 2)}`,
+      link: `${ctx.config.publicUrl}/s/${b.inviteCode}?t=${buyerToken(b.id, ctx.config.appSecret, new Date(), 2)}`,
     }));
   });
 

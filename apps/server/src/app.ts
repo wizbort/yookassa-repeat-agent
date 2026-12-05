@@ -110,7 +110,7 @@ export function buildApp(ctx: Ctx): FastifyInstance {
   app.get<{ Params: P }>('/api/join/:code', async (req) => shopPublic(ctx, need(one<ShopRow>(ctx.db, 'SELECT * FROM shops WHERE invite_code = ?', req.params.code), 'Приглашение')));
   app.post<{ Params: P; Body: Body }>('/api/join/:code', async (req) => {
     const b = req.body ?? {};
-    const tg = telegramUser(ctx, req) ?? (typeof b.telegramInitData === 'string' ? verifyInitData(b.telegramInitData, ctx.config.botToken, ctx.clock.now()) : null);
+    const tg = telegramUser(ctx, req) ?? (typeof b.telegramInitData === 'string' ? verifyInitData(b.telegramInitData, ctx.config.botToken) : null);
     return joinShop(ctx, req.params.code, { buyer: buyerFrom(ctx, req, false), telegramId: tg?.id ?? null, name: b.name ?? tg?.first_name, contact: b.contact ?? { email: b.email, phone: b.phone } });
   });
   const me = (req: FastifyRequest): Buyer => buyerFrom(ctx, req)!;

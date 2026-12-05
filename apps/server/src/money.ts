@@ -12,6 +12,9 @@ export const RETRY_MINUTES = 60;
 /** A charge with no trace in YooKassa after this long did not reach it. */
 const LOST_CHARGE_MINUTES = 5;
 
+/** Charges whose create_payment is awaiting an answer in this process: reconciliation leaves them alone. */
+const inFlight = new Set<string>();
+
 const refs = (o: OrderRow) => ({ orderId: o.id, buyerId: o.buyerId, shopId: o.shopId });
 const inMinutes = (ctx: Ctx, m: number) => new Date(ctx.clock.now().getTime() + m * 60_000).toISOString();
 
@@ -58,6 +61,7 @@ export async function charge(ctx: Ctx, o: OrderRow) {
   o = orderById(ctx.db, o.id)!;
   const shop = shopById(ctx.db, o.shopId)!;
   let pay;
+  inFlight.add(o.id);
   try {
     pay = await yk(ctx, shop, refs(o)).createPayment({
       amount: o.total,
@@ -69,6 +73,8 @@ export async function charge(ctx: Ctx, o: OrderRow) {
     // may or may not have reached YooKassa: stay 'charging', reconcile by chargeRef on the next tick
     logEvent(ctx, 'system', 'charge.unknown', 'Ответ ЮKassa не получен — сверим платёж по номеру попытки', { error: String((e as Error).message ?? e).slice(0, 200) }, refs(o));
     return o;
+  } finally {
+    inFlight.delete(o.id);
   }
   update(ctx.db, 'orders', o.id, { paymentId: pay.id });
   logPayment(ctx.db, { id: pay.id, kind: 'repeat', buyerId: o.buyerId, shopId: o.shopId, orderId: o.id, amount: o.total, status: pay.status, chargeRef, createdAt: now });
@@ -99,6 +105,7 @@ async function failCharge(ctx: Ctx, o: OrderRow, reason: string) {
 /** Orders stuck in 'charging' (crash, timeout, pending payment): settle by YooKassa's answer. */
 export async function reconcileCharging(ctx: Ctx) {
   for (const o of many<OrderRow>(ctx.db, `SELECT * FROM orders WHERE status = 'charging'`)) {
+    if (inFlight.has(o.id)) continue;
     const client = yk(ctx, shopById(ctx.db, o.shopId)!, refs(o));
     try {
       // YooKassa's created_at is real time, not the demo clock: search the last day
