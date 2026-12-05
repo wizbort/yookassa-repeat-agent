@@ -125,8 +125,11 @@ function CabinetView({ shopId, demo, onUnauthorized }: { shopId: string; demo: b
       <main className="cab-main">
         {demo && (
           <p className="cab-note small" role="status">
-            <Tag kind="sim">Демо</Tag> Кабинет демо-магазина только для просмотра: контакты покупателей скрыты, токены не показываются.
-            {offline && ' Сервер недоступен — показана сохранённая копия с примерными данными.'}
+            <Tag kind="sim">Демо</Tag>
+            <span>
+              Кабинет демо-магазина только для просмотра: контакты покупателей скрыты, токены не показываются.
+              {offline && ' Сервер недоступен — показана сохранённая копия с примерными данными.'}
+            </span>
           </p>
         )}
         <header className="cab-head" id="overview">
@@ -351,13 +354,13 @@ function ForecastChart({ data }: { data: Dashboard['forecast'] }) {
         <BarChart data={rows} margin={{ top: 8, right: 0, left: 0, bottom: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--line)" />
           <XAxis dataKey="day" tick={{ fill: 'var(--muted)', fontSize: 11 }} tickLine={false} axisLine={false} interval={6} />
-          <YAxis tick={{ fill: 'var(--muted)', fontSize: 11 }} tickLine={false} axisLine={false} width={44} tickFormatter={(v: number) => (v >= 1000 ? `${Math.round(v / 1000)} тыс` : String(v))} />
+          <YAxis tick={{ fill: 'var(--muted)', fontSize: 11 }} tickLine={false} axisLine={false} width={64} tickFormatter={(v: number) => (v >= 1000 ? `${Math.round(v / 1000)} тыс ₽` : `${v} ₽`)} />
           <Tooltip
             contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 10, color: 'var(--text)', fontFamily: 'var(--font)' }}
             formatter={(v: number, _n, item) => [`${rub(v * 100)} · ${item.payload?.orders ?? 0} зак.`, 'Выручка']}
             cursor={{ fill: 'var(--surface-2)' }}
           />
-          <Bar dataKey="revenue" fill="var(--primary)" radius={[4, 4, 0, 0]} maxBarSize={16} />
+          <Bar dataKey="revenue" fill="var(--primary)" radius={[4, 4, 0, 0]} maxBarSize={16} isAnimationActive={false} />
         </BarChart>
       </ResponsiveContainer>
     </div>

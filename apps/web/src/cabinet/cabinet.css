@@ -16,7 +16,7 @@
 
 .cab-main { padding: 28px 32px 56px; max-width: 1180px; display: flex; flex-direction: column; gap: 16px; }
 .cab-main > section, .cab-main > div { scroll-margin-top: 16px; }
-.cab-note { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; background: var(--sim-soft); }
+.cab-note { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--sim-soft); }
 .cab-head h1 { font-size: 30px; }
 .cab-head p { margin-top: 4px; }
 
@@ -74,8 +74,9 @@
   .cab-side nav a { flex: none; padding: 6px 10px; font-size: 13px; }
   .cab-main { padding: 18px 16px 40px; }
   .cab-head h1 { font-size: 24px; }
-  .cab-kpis { grid-template-columns: 1fr; }
-  .cab-kpis b { font-size: 24px; }
+  .cab-kpis { grid-template-columns: 1fr; gap: 8px; }
+  .cab-kpis > div { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 12px; padding: 12px 14px; }
+  .cab-kpis b { grid-column: 2; grid-row: 1 / span 2; font-size: 22px; }
   .cab-grid { grid-template-columns: 1fr; }
   .invite-card { grid-template-columns: 1fr; }
   .wizard-steps li span { display: none; }

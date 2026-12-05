@@ -58,7 +58,7 @@ function forecast(seed: number, extra: Record<number, number> = {}): number[] {
 }
 
 const HVOST = 'Хвост и Миска';
-const ANNA_ITEMS = 'Наполнитель 10 л × 2, корм 4 кг';
+const ANNA_ITEMS = 'Наполнитель × 2, корм 4 кг';
 
 const otherOrders: OrderRow[] = [
   { id: 'o-mikh', buyer: 'Михаил', items: 'Pro Plan 3 кг', date: '8 дек', total: R(2550), status: { label: 'Ждём ответа', kind: 'warn' } },
@@ -219,7 +219,7 @@ export const SCENES: Scene[] = [
     shop: live({
       kpi: { mandates: 7, waiting: 0 },
       forecast: forecast(1, { 1: 5470, 26: 6950 }),
-      orders: [annaRow('12 янв', { label: 'Ссылка на оплату', kind: 'violet' }, R(6950), 'Наполнитель 10 л × 2, корм 4 кг (замена 2 кг)'), ...otherOrders],
+      orders: [annaRow('12 янв', { label: 'Ссылка на оплату', kind: 'violet' }, R(6950), 'Наполнитель × 2, корм 4 кг (замена)'), ...otherOrders],
     }),
     log: [
       { id: 'l14', who: 'agent', title: 'Корма 2 кг нет → замена 4 кг; по фасовке следующий заказ 12 января' },

@@ -139,8 +139,8 @@ export function createMockApi(): Api {
       const shop = shopOr404(shopId);
       const own = products.filter((p) => p.shopId === shop.id);
       const forecast = Array.from({ length: 30 }, (_, d) => {
-        const orders = Math.max(0, Math.round(3 + 2.5 * Math.sin(d / 2.3) + (d % 7 === 5 ? 3 : 0) + d / 10));
-        return { date: iso(DEMO_START + d * DAY), orders, revenue: orders * rub(shop.category === 'water' ? 820 : 4380) };
+        const orders = Math.max(0, Math.round(1.2 + 1.4 * Math.sin(d / 2.3) + (d % 7 === 5 ? 1 : 0)));
+        return { date: iso(DEMO_START + d * DAY), orders, revenue: orders * rub(shop.category === 'water' ? 820 : 2740) };
       });
       const upcoming: OrderView[] = BUYER_NAMES.slice(0, 6).map((name, i) => {
         const p = own[i % own.length];
