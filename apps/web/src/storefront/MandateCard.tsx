@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api as defaultApi, type Api, type MandateView, type OrderAction } from '../api';
 import { date, days, pack, rub } from '../format';
+import { openExternal } from '../telegram';
 import { Badge } from '../ui';
 
 const STATUS: Record<MandateView['status'], [string, 'ok' | 'warn' | 'muted']> = {
@@ -94,6 +95,11 @@ export function MandateCard({
           <p className="small" style={{ color: 'var(--warn)', marginTop: 6 }}>
             Сумма выходит за бюджет — не спишем, пришлём ссылку на оплату.
           </p>
+        )}
+        {next?.confirmationUrl && (
+          <button className="btn small" style={{ marginTop: 6 }} onClick={() => openExternal(next.confirmationUrl!)}>
+            Оплатить по ссылке {rub(next.total)}
+          </button>
         )}
       </div>
 

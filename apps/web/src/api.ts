@@ -97,7 +97,8 @@ export interface MandateView extends Omit<Mandate, 'items'> {
   items: MandateItemView[];
   /** How the interval was computed — shown to the buyer as is. */
   estimate: { intervalDays: number; basedOn: number; confidence: number; explanation: string };
-  nextOrder: Pick<Order, 'id' | 'total' | 'status' | 'scheduledFor'> | null;
+  /** confirmationUrl: invoice link when the order is over budget. */
+  nextOrder: (Pick<Order, 'id' | 'total' | 'status' | 'scheduledFor'> & { confirmationUrl?: string | null }) | null;
   /** Charged this calendar month, for the month budget. */
   monthSpent: Kopecks;
 }
@@ -131,7 +132,9 @@ export interface Dashboard {
   forecast: { date: IsoDate; revenue: Kopecks; orders: number }[];
   forecastRevenue: Kopecks;
   /** Units needed by product over 30 days, for purchasing. */
-  forecastDemand: { title: string; qty: number; unit: string; inStock?: number }[];
+  forecastDemand: { title: string; qty: number; unit: string; packs?: number; revenue?: Kopecks; inStock?: number }[];
+  /** Upsell for shops without automatic stock: orders lost because stock was not confirmed in time. */
+  lostByStockTimeout?: { orders: number; revenue: Kopecks; text: string };
   pendingStock: OrderView[];
   events: EventLog[];
 }
@@ -166,9 +169,29 @@ export interface DemoMetrics {
   before: { steps: number; fields: number; source: string };
   after: { taps: number };
   mcpCalls: number;
+  realMcpCalls?: number;
+  activeMandates?: number;
   payments: number;
   receipts: number;
   shops: number;
+}
+
+/** A bot message mirrored for buyers without Telegram: same text and buttons. */
+export interface InboxMessage {
+  id: Id;
+  at: IsoDate;
+  text: string;
+  buttons: { text: string; data?: string; url?: string }[][];
+  orderId: Id | null;
+  shopId: Id | null;
+}
+
+export interface DemoBuyer {
+  name: string;
+  shop: string;
+  contact: string;
+  /** `/s/<invite>?t=<token>` — opens the web storefront as this demo buyer. */
+  link: string;
 }
 
 export type DemoSimulateInput =
@@ -193,7 +216,13 @@ export interface Api {
   demoMetrics(): Promise<DemoMetrics>;
   demoSimulate(input: DemoSimulateInput): Promise<DemoTimeline>;
   /** Seeded demo shop dashboard, masked, no auth (for the jury). */
-  demoDashboard(): Promise<Dashboard>;
+  demoDashboard(shop?: 'hvost' | 'rodnik'): Promise<Dashboard>;
+  demoBuyers(): Promise<DemoBuyer[]>;
+  getInbox(): Promise<InboxMessage[]>;
+  /** Press a message button (its `data`). */
+  pressButton(data: string): Promise<{ message: string }>;
+  /** Free-text answer, parsed by the AI into the same actions. */
+  reply(text: string): Promise<{ message: string }>;
 }
 
 export class ApiError extends Error {
@@ -218,6 +247,7 @@ export const auth = {
     const t = url.searchParams.get('t');
     if (!t) return;
     sessionStorage.setItem(BUYER_TOKEN, t);
+    localStorage.removeItem('regulyar.buyer'); // display profile of whoever used this browser before
     url.searchParams.delete('t');
     history.replaceState(null, '', url);
   },
@@ -280,7 +310,11 @@ export const httpApi: Api = {
   demoTimeline: () => req('GET', '/api/demo/timeline'),
   demoMetrics: () => req('GET', '/api/demo/metrics'),
   demoSimulate: (input) => req('POST', '/api/demo/simulate', input),
-  demoDashboard: () => req('GET', '/api/demo/dashboard'),
+  demoDashboard: (shop) => req('GET', `/api/demo/dashboard${shop ? `?shop=${shop}` : ''}`),
+  demoBuyers: () => req('GET', '/api/demo/buyers'),
+  getInbox: () => req('GET', '/api/buyers/me/inbox', undefined, buyerHeaders()),
+  pressButton: (data) => req('POST', '/api/actions', { data }, buyerHeaders()),
+  reply: (text) => req('POST', '/api/buyers/me/reply', { text }, buyerHeaders()),
 };
 
 export const isMock = import.meta.env.VITE_MOCK === '1';

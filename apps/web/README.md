@@ -21,6 +21,8 @@ npm run build -w apps/web               # → apps/web/dist
 npm test -w apps/web
 ```
 
+Оплата: живой MCP ЮKassa не принимает `return_url`, поэтому в браузере страница оплаты открывается в новой вкладке, а витрина показывает «Я оплатил — обновить». Офлайн-заглушка сервера возвращает на `returnUrl?paid=<orderId>`.
+
 Переменные сборки: `VITE_API_URL` — адрес API (по умолчанию тот же origin), `VITE_MOCK=1` — встроенные данные вместо API.
 
 Раздача `dist`: любой статический сервер с SPA-fallback (все пути, кроме `/api/*` и `/assets/*`, отдают `index.html`).
@@ -34,5 +36,5 @@ npm test -w apps/web
 ## Контракт с сервером
 
 Типы — `src/api.ts` (на основе `packages/core/src/types.ts`), эталонные ответы — `src/mock.ts`. Кроме маршрутов из ARCHITECTURE.md клиент использует:
-`GET /api/join/:code` (магазин по приглашению до входа), `GET /api/buyers/me/shops`, `GET /api/buyers/me/mandates` (поручения с объяснением и бюджетом), `POST /api/orders/:id/stock` (магазин подтвердил наличие), `GET /api/demo/timeline`, `GET /api/demo/metrics`, `GET /api/demo/dashboard`, `POST /api/demo/simulate` с `{action: 'advance'|'connect_second_shop'|'reset'}`.
+`GET /api/join/:code` (магазин по приглашению до входа), `GET /api/buyers/me/shops`, `GET /api/buyers/me/mandates` (поручения с объяснением и бюджетом), `POST /api/orders/:id/stock` (магазин подтвердил наличие), `GET /api/demo/timeline`, `GET /api/demo/metrics`, `GET /api/demo/dashboard?shop=hvost|rodnik`, `GET /api/demo/buyers` (ссылки «Открыть как покупатель»), `GET /api/buyers/me/inbox` + `POST /api/actions {data}` + `POST /api/buyers/me/reply {text}` (вкладка «Сообщения» — бот в вебе), `POST /api/demo/simulate` с `{action: 'advance'|'connect_second_shop'|'reset'}`.
 Ошибки: `{ "error": "текст для человека" }` с кодом 4xx/5xx; при 5xx или недоступном сервере `/demo` показывает встроенную копию сценария с пометкой.

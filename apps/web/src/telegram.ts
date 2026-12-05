@@ -34,8 +34,26 @@ export function initTelegram() {
   for (const [k, v] of Object.entries(tg.themeParams)) if (TG_VARS[k]) root.style.setProperty(TG_VARS[k], v);
 }
 
-/** Leave the app for the payment page: Telegram needs openLink, a browser just navigates. */
-export function openExternal(url: string) {
-  if (tg && !url.startsWith(location.origin)) tg.openLink(url);
-  else location.assign(url);
+/**
+ * Open the payment page. Same-origin (offline stub) → navigate. Telegram → openLink.
+ * Browser → new tab, because live YooKassa payments have no return_url back to us.
+ * Returns true when our page stays open (the buyer should come back to it).
+ */
+export function openExternal(url: string): boolean {
+  if (url.startsWith(location.origin)) {
+    location.assign(url);
+    return false;
+  }
+  if (tg) {
+    tg.openLink(url);
+    return true;
+  }
+  // Not the 'noopener' feature: with it window.open always returns null and we could not detect a blocked popup.
+  const w = window.open(url, '_blank');
+  if (w) {
+    w.opener = null;
+    return true;
+  }
+  location.assign(url);
+  return false;
 }

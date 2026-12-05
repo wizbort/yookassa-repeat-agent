@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ApiError, api, auth, isMock, withDemoFallback, type Dashboard, type OrderView } from '../api';
 import { date, dateTime, days, rub } from '../format';
 import { Badge, ErrorBox, Link, Logo, useLoad } from '../ui';
@@ -63,7 +63,7 @@ function CabinetView({ shopId, demo, onUnauthorized }: { shopId: string; demo: b
   const dash = useLoad(
     () =>
       demo
-        ? withDemoFallback((a) => a.demoDashboard()).then((r) => (setOffline(r.offline), r.data))
+        ? withDemoFallback((a) => a.demoDashboard(demoShop())).then((r) => (setOffline(r.offline), r.data))
         : api.getDashboard(shopId).catch((e) => {
             if (e instanceof ApiError && (e.status === 401 || e.status === 403)) onUnauthorized();
             throw e;
@@ -88,6 +88,10 @@ function CabinetView({ shopId, demo, onUnauthorized }: { shopId: string; demo: b
         <div className="card small" role="status">
           <Badge kind="sim">демо</Badge> Кабинет демо-магазина только для просмотра: контакты покупателей скрыты, токены не показываются.
           {offline && ' Сервер недоступен — показываем сохранённую копию с примерными данными.'}
+          <div className="row" style={{ marginTop: 8 }}>
+            <a href="/shop/demo?shop=hvost" className={`chip ${demoShop() === 'hvost' ? 'on' : ''}`}>Хвост и Миска</a>
+            <a href="/shop/demo?shop=rodnik" className={`chip ${demoShop() === 'rodnik' ? 'on' : ''}`}>Родник 19</a>
+          </div>
         </div>
       )}
       <p className="hint">
@@ -103,6 +107,13 @@ function CabinetView({ shopId, demo, onUnauthorized }: { shopId: string; demo: b
 
       {d.pendingStock.length > 0 && <PendingStock shopId={d.shop.id} orders={d.pendingStock} readOnly={demo} />}
 
+      {d.lostByStockTimeout && d.lostByStockTimeout.orders > 0 && (
+        <section className="card" style={{ borderColor: 'var(--warn)' }}>
+          <h2>Недополученная выручка: {rub(d.lostByStockTimeout.revenue)}</h2>
+          <p className="small">{d.lostByStockTimeout.text}</p>
+        </section>
+      )}
+
       <div className="grid two">
         <section className="card">
           <h2>Прогноз выручки по поручениям, 30 дней</h2>
@@ -112,16 +123,19 @@ function CabinetView({ shopId, demo, onUnauthorized }: { shopId: string; demo: b
         <section className="card">
           <h2>Что понадобится на складе</h2>
           <table>
-            <thead><tr><th>Товар</th><th>Нужно за 30 дн.</th><th>На складе</th></tr></thead>
+            <thead><tr><th>Товар</th><th>Нужно за 30 дн.</th><th>{d.forecastDemand.some((r) => r.inStock !== undefined) ? 'На складе' : 'Выручка'}</th></tr></thead>
             <tbody>
               {d.forecastDemand.map((r) => {
                 const short = r.inStock !== undefined && r.inStock < r.qty;
                 return (
                   <tr key={r.title}>
                     <td>{r.title}</td>
-                    <td className="num">{r.qty} {r.unit}</td>
                     <td className="num">
-                      {r.inStock ?? '—'}
+                      {r.qty} {r.unit}
+                      {r.packs !== undefined && <div className="hint small">{r.packs} упак.</div>}
+                    </td>
+                    <td className="num">
+                      {r.inStock !== undefined ? r.inStock : r.revenue !== undefined ? rub(r.revenue) : '—'}
                       {short && <> <Badge kind="warn">дозакажите {r.qty - r.inStock!}</Badge></>}
                     </td>
                   </tr>
@@ -242,24 +256,23 @@ function ForecastChart({ data }: { data: Dashboard['forecast'] }) {
   return (
     <div style={{ width: '100%', height: 220 }}>
       <ResponsiveContainer>
-        <AreaChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-          <defs>
-            <linearGradient id="rev" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.28} />
-              <stop offset="100%" stopColor="var(--accent)" stopOpacity={0.02} />
-            </linearGradient>
-          </defs>
+        <BarChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--line)" />
           <XAxis dataKey="day" tick={{ fill: 'var(--hint)', fontSize: 11 }} tickLine={false} axisLine={false} interval={6} />
           <YAxis tick={{ fill: 'var(--hint)', fontSize: 11 }} tickLine={false} axisLine={false} width={48} tickFormatter={(v: number) => `${Math.round(v / 1000)}к`} />
           <Tooltip
             contentStyle={{ background: 'var(--bg2)', border: '1px solid var(--line)', borderRadius: 10, color: 'var(--text)' }}
             formatter={(v: number, _n, item) => [`${rub(v * 100)} · ${item.payload.orders} зак.`, 'Выручка']}
-            cursor={{ stroke: 'var(--hint)', strokeDasharray: '3 3' }}
+            cursor={{ fill: 'var(--line)' }}
           />
-          <Area type="monotone" dataKey="revenue" stroke="var(--accent)" strokeWidth={2} fill="url(#rev)" activeDot={{ r: 4, strokeWidth: 2, stroke: 'var(--bg2)' }} />
-        </AreaChart>
+          <Bar dataKey="revenue" fill="var(--accent)" radius={[4, 4, 0, 0]} maxBarSize={18} />
+        </BarChart>
       </ResponsiveContainer>
     </div>
   );
+}
+
+/** Demo cabinet shows one of the two seeded shops: `/shop/demo?shop=rodnik`. */
+function demoShop(): 'hvost' | 'rodnik' {
+  return new URLSearchParams(location.search).get('shop') === 'rodnik' ? 'rodnik' : 'hvost';
 }

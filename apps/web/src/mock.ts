@@ -1,5 +1,5 @@
 // In-memory implementation of Api for VITE_MOCK=1 and the offline /demo fallback.
-import type { Api, CatalogResult, DemoEvent, DemoTimeline, MandateView, Order, OrderView, Product, RawRow, ShopPublic } from './api';
+import type { Api, CatalogResult, DemoEvent, DemoTimeline, InboxMessage, MandateView, Order, OrderAction, OrderView, Product, RawRow, ShopPublic } from './api';
 import { ApiError } from './api';
 import {
   BUYER,
@@ -303,8 +303,50 @@ export function createMockApi(): Api {
       }
       return wait(timeline(), 300);
     },
-    async demoDashboard() {
-      return self.getDashboard('shop_hvost');
+    async demoDashboard(shop) {
+      return self.getDashboard(shop === 'rodnik' ? 'shop_rodnik' : 'shop_hvost');
+    },
+    async demoBuyers() {
+      return wait([{ name: 'Анна', shop: 'Хвост и Миска', contact: 'a***@example.ru', link: '/s/hvost' }]);
+    },
+    async getInbox() {
+      // Mirror of the bot: an offer for proposed mandates, a stock check for reminded orders.
+      const list: InboxMessage[] = mandates.flatMap((m): InboxMessage[] => {
+        const items = m.items.map((i) => `${i.title} × ${i.qty}`).join('\n');
+        if (m.status === 'proposed')
+          return [{
+            id: `msg_offer_${m.id}`, at: m.createdAt, orderId: null, shopId: m.shopId,
+            text: `«${m.shop.name}»: ${m.estimate.explanation}\n\nСоздать поручение? Бюджет: до ${fmtRub(m.budgetPerOrder)} за раз, ${fmtRub(m.budgetPerMonth)} в месяц.`,
+            buttons: [[{ text: 'Создать поручение', data: `accept:${m.id}` }, { text: 'Не нужно', data: `decline:${m.id}` }]],
+          }];
+        if (m.status === 'active' && m.nextOrder?.status === 'reminded')
+          return [{
+            id: `msg_rem_${m.nextOrder.id}`, at: iso(Date.parse(m.nextOrder.scheduledFor) - 3 * DAY), orderId: m.nextOrder.id, shopId: m.shopId,
+            text: `«${m.shop.name}»: как запасы? ${date(m.nextOrder.scheduledFor)} привезём:\n${items}\nИтого ${fmtRub(m.nextOrder.total)}. Без вашего ответа ничего не спишем.`,
+            buttons: [
+              [{ text: 'Подтверждаю', data: `confirm:${m.nextOrder.id}` }],
+              [{ text: 'Раньше', data: `earlier:${m.nextOrder.id}` }, { text: 'Перенести', data: `postpone:${m.nextOrder.id}` }, { text: 'Пропустить', data: `skip:${m.nextOrder.id}` }],
+            ],
+          }];
+        return [];
+      });
+      return wait(list);
+    },
+    async pressButton(data) {
+      const [action, id] = data.split(':');
+      if (action === 'accept' || action === 'decline') {
+        await self.mandate(id, action === 'accept' ? 'accept' : 'cancel');
+        return wait({ message: action === 'accept' ? 'Поручение создано. За 3 дня до даты спросим, как запасы.' : 'Хорошо, не предлагаем.' });
+      }
+      const res = await self.orderAction(id, action as OrderAction);
+      return { message: res.message };
+    },
+    async reply(text) {
+      const t = text.toLowerCase();
+      const order = mandates.find((m) => m.nextOrder?.status === 'reminded')?.nextOrder;
+      const action: OrderAction | null = /^да$|подтвер|везите/.test(t) ? 'confirm' : /раньше|законч/.test(t) ? 'earlier' : /пропус|не надо/.test(t) ? 'skip' : /перен|позже|суббот|недел/.test(t) ? 'postpone' : null;
+      if (!order || !action) return wait({ message: 'Не понял ответ. Нажмите кнопку или напишите, например: «привезите раньше» или «перенесите на неделю».' });
+      return { message: (await self.orderAction(order.id, action)).message };
     },
   };
   return self;

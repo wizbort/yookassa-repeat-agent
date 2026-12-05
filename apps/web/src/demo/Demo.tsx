@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, loadMock, withDemoFallback, type Api, type DemoEvent, type DemoMetrics, type DemoTimeline, type MandateView } from '../api';
+import { ApiError, loadMock, withDemoFallback, type Api, type DemoBuyer, type DemoEvent, type DemoMetrics, type DemoTimeline, type MandateView } from '../api';
 import { date, dateTime } from '../format';
 import { MandateCard } from '../storefront/MandateCard';
 import { Badge, Link, Logo } from '../ui';
@@ -78,7 +78,10 @@ export default function Demo() {
   }
 
   const byStep = (n: number) => timeline?.events.filter((e) => e.step === n) ?? [];
-  const nextStep = STEPS.findIndex((_, i) => i !== 5 && byStep(i + 1).length === 0) + 1;
+  // Steps before the latest one with events count as done (e.g. the seeded shop logs no step-1 event).
+  const latest = Math.max(0, ...(timeline?.events.filter((e) => e.step !== 6).map((e) => e.step) ?? []));
+  const isDone = (n: number) => byStep(n).length > 0 || (n !== 6 && n < latest);
+  const nextStep = STEPS.findIndex((_, i) => i !== 5 && !isDone(i + 1)) + 1;
 
   return (
     <div className="page wide">
@@ -107,6 +110,8 @@ export default function Demo() {
           <Link to="/shop/demo" className="btn ghost">Кабинет магазина</Link>
         </div>
       </div>
+
+      <DemoBuyers />
 
       <section className="card" aria-label="Как смотреть">
         <h2>Как смотреть эту страницу</h2>
@@ -169,10 +174,10 @@ export default function Demo() {
         const n = i + 1;
         const events = byStep(n);
         return (
-          <section key={n} className={`card ${events.length ? '' : 'pending'}`} aria-label={`Шаг ${n}`} style={events.length ? undefined : { opacity: 0.65 }}>
+          <section key={n} className="card" aria-label={`Шаг ${n}`} style={isDone(n) ? undefined : { opacity: 0.65 }}>
             <div className="spread">
               <h2>{n}. {title}</h2>
-              {events.length ? <Badge kind="ok">✓ выполнено</Badge> : <Badge kind="muted">впереди</Badge>}
+              {isDone(n) ? <Badge kind="ok">✓ выполнено</Badge> : <Badge kind="muted">впереди</Badge>}
             </div>
             <p className="hint small">{what}</p>
 
@@ -247,6 +252,28 @@ function BuyerSandbox() {
         mandates.map((m) => (
           <MandateCard key={m.id} mandate={m} client={client} onChange={(u) => setMandates((l) => l.map((x) => (x.id === u.id ? u : x)))} />
         ))}
+    </section>
+  );
+}
+
+/** One-click entry into the web storefront as a seeded buyer (signed link, no Telegram needed). */
+function DemoBuyers() {
+  const [buyers, setBuyers] = useState<DemoBuyer[]>([]);
+  useEffect(() => {
+    withDemoFallback((a) => a.demoBuyers()).then((r) => setBuyers(r.data), () => setBuyers([]));
+  }, []);
+  if (!buyers.length) return null;
+  return (
+    <section className="card" aria-label="Открыть как покупатель">
+      <h2>Открыть как покупатель</h2>
+      <p className="hint small">Веб-витрина под демо-покупателем: его поручения, сообщения агента и кнопки — без Telegram и без регистрации.</p>
+      <div className="row">
+        {buyers.map((b) => (
+          <a key={b.link} href={b.link} className="btn soft small">
+            {b.name} · {b.shop}
+          </a>
+        ))}
+      </div>
     </section>
   );
 }

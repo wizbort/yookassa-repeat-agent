@@ -3,6 +3,7 @@ import { api, auth, isMock, type Buyer, type MandateView, type Product, type Sho
 import { contactText, pack, rub } from '../format';
 import { openExternal, tg } from '../telegram';
 import { Badge, ErrorBox, Logo, useLoad } from '../ui';
+import { Inbox } from './Inbox';
 import { MandateCard } from './MandateCard';
 
 const BUYER_KEY = 'regulyar.buyer';
@@ -85,9 +86,10 @@ function Shop({ shop, buyer }: { shop: ShopPublic; buyer: Buyer | null }) {
   const mandates = useLoad(() => api.getMandates(), []);
   const receiptTo = buyer ? contactText(buyer.contact) : 'ваш email или телефон';
   const paidOrder = new URLSearchParams(location.search).get('paid');
-  const [tab, setTab] = useState<'catalog' | 'mandates'>(paidOrder ? 'mandates' : 'catalog');
+  const [tab, setTab] = useState<'catalog' | 'mandates' | 'inbox'>(paidOrder ? 'mandates' : 'catalog');
   const [cart, setCart] = useState<Record<string, number>>({});
   const [showCart, setShowCart] = useState(false);
+  const [payingElsewhere, setPayingElsewhere] = useState(false);
   const mine = mandates.data ?? [];
   const waiting = mine.filter((m) => m.status === 'proposed' || m.nextOrder?.status === 'reminded').length;
 
@@ -100,6 +102,23 @@ function Shop({ shop, buyer }: { shop: ShopPublic; buyer: Buyer | null }) {
         <span className="hint small">{buyer?.name}</span>
       </div>
       <h1>{shop.name}</h1>
+      {payingElsewhere && (
+        <div className="card accent" role="status">
+          <b>Оплата открыта в новой вкладке.</b> После оплаты вернитесь сюда: чек придёт на {receiptTo}, а со второй покупки агент предложит поручение.
+          <div className="row" style={{ marginTop: 8 }}>
+            <button
+              className="btn small"
+              onClick={() => {
+                setPayingElsewhere(false);
+                mandates.reload();
+                setTab('mandates');
+              }}
+            >
+              Я оплатил — обновить
+            </button>
+          </div>
+        </div>
+      )}
       {paidOrder && (
         <div className="card accent" role="status">
           <b>Оплата прошла.</b> Чек придёт на {receiptTo}. Карта сохранена для повторных заказов — списываем только после
@@ -111,9 +130,14 @@ function Shop({ shop, buyer }: { shop: ShopPublic; buyer: Buyer | null }) {
           Витрина
         </button>
         <button role="tab" aria-selected={tab === 'mandates'} className={tab === 'mandates' ? 'on' : ''} onClick={() => setTab('mandates')}>
-          Мои поручения{waiting > 0 && ` · ${waiting}`}
+          Поручения{waiting > 0 && ` · ${waiting}`}
+        </button>
+        <button role="tab" aria-selected={tab === 'inbox'} className={tab === 'inbox' ? 'on' : ''} onClick={() => setTab('inbox')}>
+          Сообщения
         </button>
       </div>
+
+      {tab === 'inbox' && <Inbox onAction={mandates.reload} />}
 
       {tab === 'catalog' &&
         (products.error ? (
@@ -126,6 +150,7 @@ function Shop({ shop, buyer }: { shop: ShopPublic; buyer: Buyer | null }) {
 
       {tab === 'mandates' && (
         <section>
+          <h2>Мои поручения</h2>
           <p className="hint small">Все ваши поручения во всех магазинах — в одном месте. Без вашего ответа ничего не списываем.</p>
           {mandates.error && <ErrorBox error={mandates.error} onRetry={mandates.reload} />}
           {!mandates.data && !mandates.error && <div className="loading">Загружаем…</div>}
@@ -139,7 +164,19 @@ function Shop({ shop, buyer }: { shop: ShopPublic; buyer: Buyer | null }) {
       )}
 
       {showCart && products.data && (
-        <Cart shop={shop} receiptTo={receiptTo} products={products.data} cart={cart} setCart={setCart} onClose={() => setShowCart(false)} />
+        <Cart
+          shop={shop}
+          receiptTo={receiptTo}
+          products={products.data}
+          cart={cart}
+          setCart={setCart}
+          onClose={() => setShowCart(false)}
+          onPayingElsewhere={() => {
+            setCart({});
+            setShowCart(false);
+            setPayingElsewhere(true);
+          }}
+        />
       )}
       <CartBar products={products.data ?? []} cart={cart} onOpen={() => setShowCart(true)} hidden={showCart || tab !== 'catalog'} />
     </div>
@@ -214,8 +251,16 @@ function CartBar({ products, cart, onOpen, hidden }: { products: Product[]; cart
   );
 }
 
-function Cart(props: { shop: ShopPublic; receiptTo: string; products: Product[]; cart: CartState; setCart: (c: CartState) => void; onClose: () => void }) {
-  const { shop, receiptTo, products, cart, setCart, onClose } = props;
+function Cart(props: {
+  shop: ShopPublic;
+  receiptTo: string;
+  products: Product[];
+  cart: CartState;
+  setCart: (c: CartState) => void;
+  onClose: () => void;
+  onPayingElsewhere: () => void;
+}) {
+  const { shop, receiptTo, products, cart, setCart, onClose, onPayingElsewhere } = props;
   const lines = products.filter((p) => cart[p.id] > 0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -234,7 +279,7 @@ function Cart(props: { shop: ShopPublic; receiptTo: string; products: Product[];
         items: lines.map((p) => ({ productId: p.id, qty: cart[p.id] })),
         returnUrl: `${location.origin}/s/${encodeURIComponent(shop.inviteCode)}`,
       });
-      openExternal(res.confirmationUrl);
+      if (openExternal(res.confirmationUrl)) onPayingElsewhere();
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
