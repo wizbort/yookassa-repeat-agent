@@ -61,6 +61,11 @@ export interface BuildReceiptInput {
 
 export function buildReceipt(input: BuildReceiptInput): Receipt {
   const { paymentSubject = 'commodity', paymentMode = 'full_payment' } = input;
+  const c = input.customer as { email?: string; phone?: string } | undefined;
+  if (!c?.email?.trim() && !c?.phone?.trim()) {
+    throw new YooKassaError('receipt customer needs a non-empty email or phone (54-FZ receipt is sent to it)');
+  }
+  if (!input.items.length) throw new YooKassaError('receipt needs at least one item');
   return {
     customer: input.customer,
     items: input.items.map((i) => ({
@@ -211,9 +216,6 @@ const snakeArgs = (o: object): Record<string, unknown> =>
 
 // ---------- transport ----------
 
-// Failures where the request never left the machine: safe to retry even for create_* tools.
-const NOT_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
-
 export interface ClientOptions {
   url: string;
   token: string;
@@ -243,10 +245,10 @@ export function createYooKassaClient({ url, token, fetchImpl = fetch }: ClientOp
     try {
       res = await post(body);
     } catch (e: any) {
-      // Retry once on network errors. Writes only when the request surely was not sent:
-      // MCP create_* has no idempotency key, a blind retry could double-charge.
-      if (!isRead && !NOT_SENT.has(e?.cause?.code ?? e?.code)) {
-        throw new YooKassaError(`${tool}: network error, request may have reached YooKassa — check before retrying: ${e?.message}`, { tool });
+      // Retry once on network errors, reads only: MCP create_* has no idempotency key,
+      // so a write is never retried here — reconcile with findPaymentByChargeRef instead.
+      if (!isRead) {
+        throw new YooKassaError(`${tool}: network error, request may have reached YooKassa — reconcile before retrying: ${e?.message}`, { tool });
       }
       try {
         res = await post(body);
@@ -355,6 +357,32 @@ export function createYooKassaClient({ url, token, fetchImpl = fetch }: ClientOp
 }
 
 export type YooKassaClient = ReturnType<typeof createYooKassaClient>;
+
+/** Checks a shop's MCP token: one cheap read. Throws YooKassaError (e.g. HTTP 401) if it is invalid. */
+export async function validateToken(client: Pick<YooKassaClient, 'getPayments'>): Promise<void> {
+  await client.getPayments({ limit: 1 });
+}
+
+/**
+ * Crash reconciliation for create_payment (no idempotency key in MCP): pages get_payments from
+ * createdAtGte and returns the payment whose description contains chargeRef, or null if none.
+ */
+export async function findPaymentByChargeRef(
+  client: Pick<YooKassaClient, 'getPayments'>,
+  chargeRef: string,
+  createdAtGte: Date | string,
+): Promise<Payment | null> {
+  if (!chargeRef) throw new YooKassaError('chargeRef is required');
+  const from = createdAtGte instanceof Date ? createdAtGte.toISOString() : createdAtGte;
+  let cursor: string | undefined;
+  do {
+    const page = await client.getPayments({ createdAtGte: from, limit: 100, cursor });
+    const hit = page.items.find((p) => p.description?.includes(chargeRef));
+    if (hit) return hit;
+    cursor = page.nextCursor;
+  } while (cursor);
+  return null;
+}
 
 /** Polls get_receipts until the receipt is registered (succeeded) or canceled. */
 export async function waitForReceipt(

@@ -134,7 +134,7 @@ while (pending().length && Date.now() < deadline) {
     if (p.status === 'succeeded' && p.paymentMethodId) {
       b.paymentMethodId = p.paymentMethodId;
       delete b.confirmationUrl;
-      console.log(`  ${key}: paid, payment_method_id ${p.paymentMethodId}`);
+      console.log(`  ${key}: paid, payment method saved`);
     } else if (p.status === 'canceled') {
       console.log(`  ${key}: first payment canceled — rerun to get a new page`);
       b.payments = [];
@@ -159,7 +159,7 @@ let total = 0;
 for (const [key, b] of Object.entries(out.buyers)) {
   const sum = b.payments.filter((p) => p.status === 'succeeded').reduce((s, p) => s + p.amount, 0);
   total += sum;
-  console.log(`${key} (${b.shopName}): method ${b.paymentMethodId ?? 'NOT PAID YET'}, ${b.payments.length} payments, ${rub(sum)}`);
+  console.log(`${key} (${b.shopName}): ${b.paymentMethodId ? 'method saved' : 'NOT PAID YET'}, ${b.payments.length} payments, ${rub(sum)}`);
 }
 console.log(`Total succeeded: ${rub(total)}. Written ${OUT.pathname}`);
 if (pending().length) process.exitCode = 2;

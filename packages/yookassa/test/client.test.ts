@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   buildReceipt,
   createYooKassaClient,
+  findPaymentByChargeRef,
   receiptTotal,
+  validateToken,
   toAmountValue,
   waitForReceipt,
   YooKassaError,
@@ -72,6 +74,38 @@ describe('buildReceipt', () => {
       ],
     });
     expect(receiptTotal(receipt)).toBe(348000);
+  });
+
+  it('rejects an empty contact and empty items', () => {
+    const base = { taxSystemCode: 1, vatCode: 1, items: [{ title: 'x', price: 100, qty: 1 }] };
+    expect(() => buildReceipt({ ...base, customer: { email: '' } })).toThrow(/email or phone/);
+    expect(() => buildReceipt({ ...base, customer: { phone: '  ' } })).toThrow(/email or phone/);
+    expect(() => buildReceipt({ ...base, customer: {} as any })).toThrow(YooKassaError);
+    expect(() => buildReceipt({ ...base, customer: { phone: '79001234567' }, items: [] })).toThrow(/item/);
+  });
+});
+
+describe('validateToken / findPaymentByChargeRef', () => {
+  it('validateToken reads one payment and surfaces 401', async () => {
+    const f = mockFetch(ok({ items: [] }), new Response('Unauthorized', { status: 401 }));
+    const c = createYooKassaClient({ url: URL_, token: TOKEN, fetchImpl: f as typeof fetch });
+    await validateToken(c);
+    expect(sent(f).params).toEqual({ name: 'get_payments', arguments: { limit: 1 } });
+    await expect(validateToken(c)).rejects.toMatchObject({ details: { httpStatus: 401 } });
+  });
+
+  it('pages get_payments and matches chargeRef in description', async () => {
+    const f = mockFetch(
+      ok({ items: [{ ...wirePayment, id: 'a'.repeat(36), description: 'Заказ R-o1-1' }], next_cursor: 'c2' }),
+      ok({ items: [{ ...wirePayment, description: 'Хвост и Миска: заказ R-o2-1' }] }),
+      ok({ items: [] }),
+    );
+    const c = createYooKassaClient({ url: URL_, token: TOKEN, fetchImpl: f as typeof fetch });
+    const hit = await findPaymentByChargeRef(c, 'R-o2-1', new Date('2026-12-06T00:00:00Z'));
+    expect(hit?.id).toBe(PID);
+    expect(sent(f).params.arguments).toEqual({ created_at_gte: '2026-12-06T00:00:00.000Z', limit: 100 });
+    expect(sent(f, 1).params.arguments.cursor).toBe('c2');
+    expect(await findPaymentByChargeRef(c, 'R-missing-1', '2026-12-06T00:00:00Z')).toBeNull();
   });
 });
 
@@ -204,18 +238,14 @@ describe('errors', () => {
     expect(f).toHaveBeenCalledTimes(2);
   });
 
-  it('does not retry a write that may have reached the server', async () => {
-    const f = mockFetch(new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } }), ok(wirePayment));
+  it.each([
+    ['ECONNRESET', (c: any) => c.createPayment({ amount: 348000, description: 'x', receipt, paymentMethodId: MID })],
+    ['ECONNREFUSED', (c: any) => c.createRefund({ paymentId: PID, amount: 100, receipt })],
+  ])('never retries a write on network error (%s)', async (code, run) => {
+    const f = mockFetch(new TypeError('fetch failed', { cause: { code } }), ok(wirePayment));
     const c = createYooKassaClient({ url: URL_, token: TOKEN, fetchImpl: f as typeof fetch });
-    await expect(c.createPayment({ amount: 348000, description: 'x', receipt, paymentMethodId: MID })).rejects.toThrow(/may have reached/);
+    await expect(run(c)).rejects.toThrow(/may have reached YooKassa/);
     expect(f).toHaveBeenCalledTimes(1);
-  });
-
-  it('retries a write that surely was not sent', async () => {
-    const f = mockFetch(new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }), ok(wirePayment));
-    const c = createYooKassaClient({ url: URL_, token: TOKEN, fetchImpl: f as typeof fetch });
-    expect((await c.createPayment({ amount: 348000, description: 'x', receipt, paymentMethodId: MID })).id).toBe(PID);
-    expect(f).toHaveBeenCalledTimes(2);
   });
 
   it('does not retry tool errors', async () => {

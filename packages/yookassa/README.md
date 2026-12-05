@@ -22,7 +22,7 @@ const amount = receiptTotal(receipt);                  // Σ price × qty — mu
 
 | Method | MCP tool | Returns |
 |---|---|---|
-| `createPayment({ amount, description, receipt, savePaymentMethod?: 'required'\|'optional', paymentMethodId? })` | `create_payment` | `Payment` |
+| `createPayment({ amount, description (put chargeRef here), receipt, savePaymentMethod?: 'required'\|'optional', paymentMethodId? })` | `create_payment` | `Payment` |
 | `getPayment(id)` | `get_payment` | `Payment` |
 | `getPayments({ createdAtGte?, createdAtLte?, cursor?, limit?, status?, paymentMethod? })` | `get_payments` | `Page<Payment>` |
 | `createInvoice({ amount, cart: [{description, price, quantity}], description?, expiresAt, receipt })` | `create_invoice` | `Invoice` |
@@ -41,8 +41,13 @@ const amount = receiptTotal(receipt);                  // Σ price × qty — mu
 
 ### Errors and retries
 - `YooKassaError { message, details: { tool?, code?, httpStatus? } }` for MCP `isError` results (server text kept verbatim — YooKassa errors are instructions, e.g. `/id: must be at least 36 characters long`), JSON-RPC errors (`code`), HTTP errors (`httpStatus`), unparseable responses and receipt timeouts.
-- Network errors are retried once. **`create_*` tools are retried only when the request surely was not sent** (`ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN`, connect timeout): MCP has no idempotency key, so a blind retry could charge twice. Otherwise the error says the request may have reached YooKassa — check with `getPayments` before retrying.
-- The token is only sent in the `Authorization` header and never appears in errors or logs.
+- Network errors are retried once **for `get_*` tools only**. `create_*` is never auto-retried (MCP has no idempotency key; a blind retry could charge twice): the error says the request may have reached YooKassa.
+- `buildReceipt` throws `YooKassaError` on an empty contact (`{ email: '' }`, `{ phone: ' ' }`) or no items.
+- The token is only sent in the `Authorization` header and never appears in errors or logs. Callers: don't log tokens or `paymentMethodId` at info level.
+
+### Onboarding and crash reconciliation
+- `validateToken(yk)` — `getPayments({ limit: 1 })`; throws `YooKassaError` (e.g. `httpStatus: 401`) for a bad shop token. Call before saving the token.
+- `findPaymentByChargeRef(yk, chargeRef, createdAtGte)` → `Payment | null` — pages `getPayments` from `createdAtGte` and returns the payment whose `description` contains `chargeRef`. Put the `chargeRef` (`R-<orderId>-<attempt>`) into `createPayment`'s `description`; after a crash or a network error on `create_payment`, reconcile with this before any new attempt.
 
 ## Scripts (repo root, test money only)
 
