@@ -1,9 +1,11 @@
 // Purchases, consumption estimates, mandate offers, storefront checkout, payment settlement.
-import type { LineItem, PackSize, Purchase } from '@regulyar/core';
+import type { Buyer, LineItem, Purchase } from '@regulyar/core';
+import { buildOffer, estimateConsumption, findEstimate, monthToDateSpent, planNextOrder, shouldOfferMandate } from '@regulyar/core';
+import { buildReceipt } from '@regulyar/yookassa';
 import { logEvent, moveOrder, nowIso, tellBuyer, tellShop, yk, type Ctx } from './ctx.ts';
 import {
   buyerById,
-  estimateOf,
+  estimatesOf,
   insert,
   logPayment,
   many,
@@ -12,6 +14,7 @@ import {
   one,
   orderById,
   productById,
+  productsOf,
   purchasesOf,
   saveEstimate,
   savePaymentMethod,
@@ -20,124 +23,94 @@ import {
   update,
   type MandateRow,
   type OrderRow,
-  type ProductRow,
 } from './db/repo.ts';
-import type { PaymentInfo } from './ports.ts';
-import { HttpError, requireMember } from './shops.ts';
-import { addDays, rub, ruDate } from './util.ts';
+import { HttpError } from './errors.ts';
+import { hasContact, requireMember } from './shops.ts';
+import { rub, ruDate } from './util.ts';
 
-export const packBase = (p: PackSize | null) => (!p ? 1 : p.unit === 'g' ? p.value / 1000 : p.value);
-export const unitLabel = (p: PackSize | null) => (!p ? 'шт' : p.unit === 'g' || p.unit === 'kg' ? 'кг' : p.unit === 'l' ? 'л' : 'шт');
-
-/** Units of a product key in a set of lines, in base units (kg / l / pcs). */
-export function unitsOfKey(ctx: Ctx, items: { productId: string; qty: number }[], key: string) {
-  let units = 0;
-  for (const i of items) {
-    const p = productById(ctx.db, i.productId);
-    if (p?.normalizedKey === key) units += i.qty * packBase(p.packSize);
-  }
-  return units;
-}
-
-export function keysOf(ctx: Ctx, items: { productId: string }[]) {
-  return [...new Set(items.map((i) => productById(ctx.db, i.productId)?.normalizedKey).filter(Boolean) as string[])];
-}
+export const keysOf = (ctx: Ctx, items: { productId: string }[]) =>
+  [...new Set(items.map((i) => productById(ctx.db, i.productId)?.normalizedKey).filter(Boolean) as string[])];
 
 export function receiptFor(ctx: Ctx, order: { shopId: string; buyerId: string; items: LineItem[] }, items = order.items) {
   const shop = shopById(ctx.db, order.shopId)!;
   const buyer = buyerById(ctx.db, order.buyerId)!;
-  if (!buyer.contact.email && !buyer.contact.phone) throw new HttpError(400, 'Нужен email или телефон покупателя для чека 54-ФЗ');
-  return ctx.ports.yookassa.buildReceipt({
-    contact: buyer.contact,
+  if (!hasContact(buyer)) throw new HttpError(400, 'Нужен email или телефон покупателя для чека 54-ФЗ');
+  return buildReceipt({
     taxSystemCode: shop.taxSystemCode,
     vatCode: shop.vatCode,
-    items: items.map((i) => ({ title: productById(ctx.db, i.productId)?.title ?? 'Товар', qty: i.qty, price: i.price })),
+    customer: buyer.contact,
+    items: items.map((i) => ({ title: productById(ctx.db, i.productId)?.title ?? 'Товар', price: i.price, qty: i.qty })),
   });
 }
 
-export function refreshEstimate(ctx: Ctx, buyerId: string, shopId: string, key: string) {
-  const history = purchasesOf(ctx.db, buyerId, shopId)
-    .map((p) => ({ at: p.paidAt, units: unitsOfKey(ctx, p.items, key) }))
-    .filter((h) => h.units > 0);
-  const est = ctx.ports.core.estimateConsumption({
-    buyerId,
-    productKey: key,
-    history,
-    prev: estimateOf(ctx.db, buyerId, shopId, key) ?? null,
-    now: nowIso(ctx),
-  });
-  if (est) saveEstimate(ctx.db, shopId, est);
-  return est;
+/** Recomputed from this shop's purchase history (core rule 1). */
+export function refreshEstimates(ctx: Ctx, buyerId: string, shopId: string) {
+  // ponytail: a purchase recomputes the rate from history, so «Раньше/Перенести» nudges last until the next purchase.
+  const estimates = estimateConsumption(purchasesOf(ctx.db, buyerId, shopId), productsOf(ctx.db, shopId), ctx.clock.now());
+  for (const e of estimates) saveEstimate(ctx.db, e);
+  return estimates;
 }
 
 export function recordPurchase(ctx: Ctx, p: Omit<Purchase, 'id' | 'total'>): Purchase {
-  const purchase: Purchase = { id: newId('u'), total: sumItems(p.items), ...p };
+  const purchase: Purchase = { id: newId(), total: sumItems(p.items), ...p };
   insert(ctx.db, 'purchases', purchase);
-  for (const key of keysOf(ctx, p.items)) refreshEstimate(ctx, p.buyerId, p.shopId, key);
+  refreshEstimates(ctx, p.buyerId, p.shopId);
   return purchase;
 }
 
-const liveMandate = (ctx: Ctx, buyerId: string, shopId: string) =>
-  one<MandateRow>(
-    ctx.db,
-    `SELECT * FROM mandates WHERE buyer_id = ? AND shop_id = ? AND status IN ('proposed','active','paused')`,
-    buyerId,
-    shopId,
-  );
-
-/** After the 2nd purchase of the same product key: propose a mandate (core rule 2). */
+/** From the 2nd restock of a product key: propose a mandate for that key (core rule 2). */
 export async function maybeOffer(ctx: Ctx, buyerId: string, shopId: string): Promise<MandateRow | null> {
-  if (liveMandate(ctx, buyerId, shopId)) return null;
   const purchases = purchasesOf(ctx.db, buyerId, shopId);
-  if (!purchases.length) return null;
-  const last = purchases[purchases.length - 1];
+  const last = purchases.at(-1);
+  if (!last) return null;
+  const products = productsOf(ctx.db, shopId);
+  const estimates = estimatesOf(ctx.db, buyerId, shopId);
   for (const key of keysOf(ctx, last.items)) {
-    const count = purchases.filter((p) => unitsOfKey(ctx, p.items, key) > 0).length;
-    if (!ctx.ports.core.shouldOfferMandate({ purchasesOfKey: count, hasMandate: false })) continue;
-    const estimate = estimateOf(ctx.db, buyerId, shopId, key) ?? refreshEstimate(ctx, buyerId, shopId, key);
+    if (one(ctx.db, 'SELECT id FROM mandates WHERE buyer_id = ? AND shop_id = ? AND product_key = ?', buyerId, shopId, key)) continue;
+    if (!shouldOfferMandate(purchases, key, products)) continue;
+    const estimate = findEstimate(estimates, { buyerId, shopId, productKey: key });
     if (!estimate) continue;
-    const items = last.items.filter((i) => productById(ctx.db, i.productId)?.normalizedKey === key);
-    // reprice from the current catalog
-    const priced = items.map((i) => ({ ...i, price: productById(ctx.db, i.productId)?.price ?? i.price }));
-    const offer = ctx.ports.core.buildOffer({ estimate, items: priced, lastPurchaseAt: last.paidAt, lastUnits: unitsOfKey(ctx, items, key) });
-    const soonest = addDays(nowIso(ctx), 1);
-    if (offer.nextOrderAt < soonest) offer.nextOrderAt = soonest;
-    const title = productById(ctx.db, items[0].productId)?.title ?? 'Товар';
+    const items = last.items.filter((i) => productById(ctx.db, i.productId)?.normalizedKey === key).map(({ productId, qty }) => ({ productId, qty }));
+    const offer = buildOffer(estimate, items, products);
+    const title = productById(ctx.db, items[0].productId)!.title;
     const { result: text, source } = await ctx.ports.ai.explainOffer({
-      title,
+      productTitle: title,
       intervalDays: offer.intervalDays,
-      basedOn: estimate.basedOn,
       budgetPerOrder: offer.budgetPerOrder,
       budgetPerMonth: offer.budgetPerMonth,
+      basedOn: estimate.basedOn,
     });
     const mandate: MandateRow = {
-      id: newId('m'),
+      id: newId(),
       shopId,
       buyerId,
-      items: items.map(({ productId, qty }) => ({ productId, qty })),
+      productKey: key,
+      items: offer.items,
       budgetPerOrder: offer.budgetPerOrder,
       budgetPerMonth: offer.budgetPerMonth,
       paymentMethodId: null,
       status: 'proposed',
       autoConfirm: false,
-      nextOrderAt: offer.nextOrderAt,
+      nextOrderAt: null,
       intervalDays: offer.intervalDays,
       explanation: text,
       createdAt: nowIso(ctx),
     };
+    mandate.nextOrderAt = planNextOrder(mandate, estimates, ctx.clock.now(), { products, purchases }).scheduledFor.toISOString();
     insert(ctx.db, 'mandates', mandate);
+    const buyer = buyerById(ctx.db, buyerId)!;
     logEvent(
       ctx,
       'agent',
       'mandate.offered',
-      { key, unitsPerDay: estimate.unitsPerDay, basedOn: estimate.basedOn, intervalDays: offer.intervalDays, nextOrderAt: offer.nextOrderAt, budgetPerOrder: offer.budgetPerOrder, budgetPerMonth: offer.budgetPerMonth, textSource: source },
+      `Агент заметил регулярную покупку и предложил поручение (${buyer.name}): «${title}» каждые ~${offer.intervalDays} дн., до ${rub(offer.budgetPerOrder)} за раз`,
+      { productKey: key, unitsPerDay: estimate.unitsPerDay, basedOn: estimate.basedOn, intervalDays: offer.intervalDays, budgetPerOrder: offer.budgetPerOrder, budgetPerMonth: offer.budgetPerMonth, textSource: source },
       { buyerId, shopId },
     );
-    const buyer = buyerById(ctx.db, buyerId)!;
     await tellBuyer(
       ctx,
       buyer,
-      `${text}\nПервая доставка — около ${ruDate(offer.nextOrderAt)}.`,
+      `${text}\nПервая доставка — около ${ruDate(mandate.nextOrderAt)}.`,
       [[{ text: 'Создать поручение', data: `m:${mandate.id}:accept` }], [{ text: 'Изменить бюджет', data: `m:${mandate.id}:budget` }, { text: 'Не сейчас', data: `m:${mandate.id}:decline` }]],
       { shopId },
     );
@@ -146,39 +119,28 @@ export async function maybeOffer(ctx: Ctx, buyerId: string, shopId: string): Pro
   return null;
 }
 
-export async function checkout(ctx: Ctx, input: { buyerId: string; shopId: string; items: { productId: string; qty: number }[]; returnUrl?: string }) {
-  const buyer = buyerById(ctx.db, input.buyerId);
-  if (!buyer) throw new HttpError(404, 'Покупатель не найден');
+export async function checkout(ctx: Ctx, buyer: Buyer, input: { shopId: string; items: unknown; returnUrl?: string }) {
   requireMember(ctx, buyer.id, input.shopId);
-  if (!Array.isArray(input.items) || !input.items.length) throw new HttpError(400, 'Корзина пуста');
-  const items: LineItem[] = input.items.map((i) => {
-    const p = productById(ctx.db, i.productId);
-    if (!p || p.shopId !== input.shopId) throw new HttpError(400, `Товар ${i.productId} не найден`);
+  if (!hasContact(buyer)) throw new HttpError(400, 'Укажите email или телефон — на него придёт чек 54-ФЗ');
+  if (!Array.isArray(input.items) || !input.items.length || input.items.length > 50) throw new HttpError(400, 'Корзина пуста');
+  const items: LineItem[] = input.items.map((i: { productId?: unknown; qty?: unknown }) => {
+    const p = typeof i?.productId === 'string' ? productById(ctx.db, i.productId) : undefined;
+    if (!p || p.shopId !== input.shopId) throw new HttpError(400, 'Товар не найден');
     if (!p.inStock) throw new HttpError(409, `«${p.title}» нет в наличии`);
-    if (!Number.isInteger(i.qty) || i.qty < 1 || i.qty > 99) throw new HttpError(400, 'Количество: от 1 до 99');
-    return { productId: p.id, qty: i.qty, price: p.price };
+    if (!Number.isInteger(i.qty) || (i.qty as number) < 1 || (i.qty as number) > 99) throw new HttpError(400, 'Количество: от 1 до 99');
+    return { productId: p.id, qty: i.qty as number, price: p.price };
   });
   const now = nowIso(ctx);
-  const order: OrderRow = {
-    id: newId('o'),
+  const order = {
+    id: newId(),
     mandateId: null,
     shopId: input.shopId,
     buyerId: buyer.id,
     items,
     total: sumItems(items),
-    status: 'invoiced',
+    status: 'invoiced' as const,
     scheduledFor: now,
-    paymentId: null,
-    invoiceId: null,
-    refundId: null,
-    receiptStatus: null,
-    confirmationUrl: null,
-    remindedAt: null,
-    silences: 0,
-    stockDeadline: null,
-    chargeAttempts: 0,
-    nextAttemptAt: null,
-    failReason: null,
+    returnUrl: typeof input.returnUrl === 'string' && /^https?:\/\//.test(input.returnUrl) ? input.returnUrl : null,
     note: 'storefront',
     createdAt: now,
     updatedAt: now,
@@ -186,75 +148,63 @@ export async function checkout(ctx: Ctx, input: { buyerId: string; shopId: strin
   const receipt = receiptFor(ctx, order);
   insert(ctx.db, 'orders', order);
   const shop = shopById(ctx.db, input.shopId)!;
-  const pay = await yk(ctx, shop).createPayment({
-    amount: order.total,
-    description: `Заказ в «${shop.name}»`.slice(0, 128),
-    receipt,
-    savePaymentMethod: true,
-    returnUrl: input.returnUrl ?? `${ctx.config.publicUrl}/shop/${shop.id}?paid=${order.id}`,
-  });
+  const refs = { orderId: order.id, buyerId: buyer.id, shopId: shop.id };
+  const pay = await yk(ctx, shop, refs).createPayment({ amount: order.total, description: `Заказ в «${shop.name}»`.slice(0, 128), receipt, savePaymentMethod: 'required' });
   update(ctx.db, 'orders', order.id, { paymentId: pay.id, confirmationUrl: pay.confirmationUrl ?? null });
-  logPayment(ctx.db, { id: pay.id, kind: 'payment', buyerId: buyer.id, shopId: shop.id, orderId: order.id, amount: order.total, status: pay.status, createdAt: now });
-  logEvent(ctx, 'buyer', 'storefront.checkout', { total: order.total, paymentId: pay.id }, { orderId: order.id, buyerId: buyer.id, shopId: shop.id });
+  logPayment(ctx.db, { id: pay.id, kind: 'initial', buyerId: buyer.id, shopId: shop.id, orderId: order.id, amount: order.total, status: pay.status, createdAt: now });
+  logEvent(ctx, 'buyer', 'storefront.checkout', `${buyer.name} оформил заказ на витрине на ${rub(order.total)} — оплата с сохранением способа оплаты`, { total: order.total }, refs);
   if (pay.status === 'succeeded') await settlePaid(ctx, orderById(ctx.db, order.id)!, pay);
-  return { order: orderById(ctx.db, order.id)!, confirmationUrl: pay.confirmationUrl ?? null };
+  return { orderId: order.id, paymentId: pay.id, confirmationUrl: pay.confirmationUrl ?? null };
 }
 
-/** The payment went through: purchase, saved method, estimates, next order or offer, delivery hand-off. */
-export async function settlePaid(ctx: Ctx, order: OrderRow, pay: PaymentInfo) {
-  if (order.status === 'paid') return order;
+/** Money arrived: purchase, saved method, estimates, next order or an offer, hand-off to delivery. */
+export async function settlePaid(ctx: Ctx, order: OrderRow, pay: { id: string; paymentMethodId?: string }) {
+  if (!['invoiced', 'charging'].includes(order.status)) return order;
   const now = nowIso(ctx);
-  order = moveOrder(ctx, order, 'pay_ok', { paymentId: pay.id, receiptStatus: 'pending', failReason: null });
-  logPayment(ctx.db, { id: pay.id, kind: 'payment', buyerId: order.buyerId, shopId: order.shopId, orderId: order.id, amount: order.total, status: 'succeeded', paymentMethodId: pay.paymentMethodId, createdAt: now });
+  const refs = { orderId: order.id, buyerId: order.buyerId, shopId: order.shopId };
+  order = moveOrder(ctx, order, 'pay', { paymentId: pay.id, receiptStatus: 'pending', failReason: null, nextAttemptAt: null });
+  ctx.db.run(`UPDATE payments SET status = 'succeeded' WHERE id IN (?, ?)`, pay.id, order.invoiceId ?? '');
   if (pay.paymentMethodId) {
-    savePaymentMethod(ctx.db, order.buyerId, order.shopId, pay.paymentMethodId, now);
-    // a newly linked card replaces the old one in live mandates
-    ctx.db.run(
-      `UPDATE mandates SET payment_method_id = ? WHERE buyer_id = ? AND shop_id = ? AND status IN ('active','paused','proposed')`,
-      pay.paymentMethodId,
-      order.buyerId,
-      order.shopId,
-    );
+    savePaymentMethod(ctx.db, order.buyerId, order.shopId, pay.paymentMethodId);
+    // a newly linked card replaces the old one in this buyer's live mandates at this shop
+    ctx.db.run(`UPDATE mandates SET payment_method_id = ? WHERE buyer_id = ? AND shop_id = ? AND status IN ('active','paused','proposed')`, pay.paymentMethodId, order.buyerId, order.shopId);
   }
-  recordPurchase(ctx, {
-    shopId: order.shopId,
-    buyerId: order.buyerId,
-    paymentId: pay.id,
-    items: order.items,
-    paidAt: now,
-    source: order.mandateId ? 'mandate' : 'storefront',
-  });
+  recordPurchase(ctx, { shopId: order.shopId, buyerId: order.buyerId, paymentId: pay.id, items: order.items, paidAt: now, source: order.mandateId ? 'mandate' : 'storefront' });
   const buyer = buyerById(ctx.db, order.buyerId)!;
   const shop = shopById(ctx.db, order.shopId)!;
-  logEvent(ctx, 'agent', 'payment.succeeded', { amount: order.total, paymentId: pay.id, savedMethod: !!pay.paymentMethodId }, { orderId: order.id, buyerId: buyer.id, shopId: shop.id });
-
-  if (order.mandateId) await planAfterDelivery(ctx, mandateById(ctx.db, order.mandateId)!, order);
-  await tellBuyer(ctx, buyer, `Оплачено ${rub(order.total)} в «${shop.name}». Чек 54-ФЗ придёт на ${buyer.contact.email ?? buyer.contact.phone}. Магазин передаёт заказ в доставку.`, [], { orderId: order.id, shopId: shop.id });
+  logEvent(ctx, 'agent', 'payment.succeeded', order.mandateId ? `Списано ${rub(order.total)} по сохранённому способу оплаты с чеком 54-ФЗ` : `${buyer.name} оплатил ${rub(order.total)}, способ оплаты сохранён`, { amount: order.total }, refs);
+  if (order.mandateId) planAfterDelivery(ctx, mandateById(ctx.db, order.mandateId)!, order);
+  await tellBuyer(ctx, buyer, `Оплачено ${rub(order.total)} в «${shop.name}». Чек 54-ФЗ придёт на ${'email' in buyer.contact ? buyer.contact.email : '+' + buyer.contact.phone}. Магазин передаёт заказ в доставку.`, [], refs);
   const lines = order.items.map((i) => `• ${productById(ctx.db, i.productId)?.title} × ${i.qty}`).join('\n');
-  await tellShop(ctx, shop, `Новый оплаченный заказ на ${rub(order.total)} от ${buyer.name}:\n${lines}\nПередайте в доставку.`, [], { orderId: order.id, buyerId: buyer.id });
+  await tellShop(ctx, shop, `Оплаченный заказ на ${rub(order.total)} от ${buyer.name}:\n${lines}\nПередайте в доставку.`, [], refs);
   order = moveOrder(ctx, order, 'ship');
   if (!order.mandateId) await maybeOffer(ctx, order.buyerId, order.shopId);
   return order;
 }
 
-/** After a mandate delivery: take over substituted items and schedule the next cycle. */
-export async function planAfterDelivery(ctx: Ctx, mandate: MandateRow, order: OrderRow) {
+/** After a mandate delivery: substituted items become the mandate basket; schedule the next cycle. */
+export function planAfterDelivery(ctx: Ctx, mandate: MandateRow, order: OrderRow) {
   const items = order.items.map(({ productId, qty }) => ({ productId, qty }));
-  const key = keysOf(ctx, items)[0];
-  const est = key && (estimateOf(ctx.db, order.buyerId, order.shopId, key) ?? refreshEstimate(ctx, order.buyerId, order.shopId, key));
-  if (!est) return;
-  const plan = ctx.ports.core.planNextOrder({ estimate: est, lastPurchaseAt: order.scheduledFor, lastUnits: unitsOfKey(ctx, items, key) });
-  update(ctx.db, 'mandates', mandate.id, { items, nextOrderAt: plan.nextOrderAt, intervalDays: plan.intervalDays });
-  logEvent(ctx, 'agent', 'mandate.planned', { nextOrderAt: plan.nextOrderAt, intervalDays: plan.intervalDays, unitsPerDay: est.unitsPerDay }, { buyerId: order.buyerId, shopId: order.shopId });
+  const m = { ...mandate, items };
+  let nextOrderAt: string | null = null;
+  try {
+    nextOrderAt = planNextOrder(m, estimatesOf(ctx.db, order.buyerId, order.shopId), ctx.clock.now(), {
+      products: productsOf(ctx.db, order.shopId),
+      purchases: purchasesOf(ctx.db, order.buyerId, order.shopId),
+    }).scheduledFor.toISOString();
+  } catch {
+    nextOrderAt = new Date(ctx.clock.now().getTime() + mandate.intervalDays * 86_400_000).toISOString();
+  }
+  update(ctx.db, 'mandates', mandate.id, { items, nextOrderAt });
+  logEvent(ctx, 'agent', 'mandate.planned', `Следующая доставка — около ${ruDate(nextOrderAt)}`, { nextOrderAt }, { buyerId: order.buyerId, shopId: order.shopId });
 }
 
-export const monthToDate = (ctx: Ctx, buyerId: string, shopId: string) => {
-  const d = ctx.clock.now();
-  const start = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)).toISOString();
-  return ctx.db.get<{ s: number }>(
-    `SELECT COALESCE(SUM(total),0) AS s FROM purchases WHERE buyer_id = ? AND shop_id = ? AND source = 'mandate' AND paid_at >= ?`,
-    buyerId,
-    shopId,
-    start,
-  )!.s;
-};
+/** Paid minus refunded in the current Moscow month, for this mandate's orders. */
+export function monthToDate(ctx: Ctx, mandateId: string) {
+  const rows = many<{ kind: string; amount: number; createdAt: string }>(
+    ctx.db,
+    `SELECT p.kind, p.amount, p.created_at FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.mandate_id = ? AND p.status = 'succeeded'`,
+    mandateId,
+  );
+  return monthToDateSpent(rows.map((r) => ({ kind: r.kind === 'refund' ? 'refund' : 'paid', amount: r.amount, at: r.createdAt })), ctx.clock.now());
+}

@@ -4,8 +4,8 @@ import { buildApp } from './app.ts';
 import { startBot } from './bot.ts';
 import type { Ctx, Notifier } from './ctx.ts';
 import { openDb } from './db/index.ts';
-import { loadPorts } from './ports.ts';
-import { startScheduler, tick } from './scheduler.ts';
+import { createPorts } from './ports.ts';
+import { startScheduler } from './scheduler.ts';
 import { readSeedOutput, seedDemo } from './seed.ts';
 import { stubConfig } from './stubs/yookassa.ts';
 import { demoClock } from './util.ts';
@@ -14,34 +14,35 @@ const root = resolve(fileURLToPath(import.meta.url), '../../../..');
 const env = process.env;
 const port = Number(env.PORT) || 3000;
 
-const appSecret = env.APP_SECRET || 'dev-only-secret';
-if (!env.APP_SECRET) console.warn('APP_SECRET is not set: shop tokens are encrypted with a dev key');
+if (!env.APP_SECRET) console.warn('APP_SECRET is not set: tokens are signed/encrypted with a dev key — set it in production');
 
 const config: Ctx['config'] = {
-  appSecret,
+  appSecret: env.APP_SECRET || 'dev-only-secret',
   publicUrl: (env.PUBLIC_URL || `http://localhost:${port}`).replace(/\/$/, ''),
   botUsername: env.TELEGRAM_BOT_USERNAME || '',
+  botToken: env.TELEGRAM_BOT_TOKEN || '',
   demoMode: env.DEMO_MODE === '1',
   defaultMcpToken: env.YOOKASSA_MCP_TOKEN || '',
   seedOutputPath: env.SEED_OUTPUT || resolve(root, 'scripts/seed-output.json'),
+  simulateCooldownMs: Number(env.SIMULATE_COOLDOWN_SEC ?? 60) * 1000,
 };
-stubConfig.publicUrl = env.API_PUBLIC_URL || `http://localhost:${port}`;
+// links on the stub's hosted page point to this API (may differ from the web app's PUBLIC_URL)
+stubConfig.apiUrl = (env.API_PUBLIC_URL || config.publicUrl).replace(/\/$/, '');
 
 const db = openDb(env.DB_PATH || resolve(root, 'data/regulyar.db'));
-const ports = await loadPorts(env);
 const silent: Notifier = { buyer: async () => {}, shop: async () => {} };
-const ctx: Ctx = { db, clock: demoClock(), ports, notifier: silent, config };
+const ctx: Ctx = { db, clock: demoClock(), ports: createPorts(env), notifier: silent, config };
 
-if (env.SEED !== '0' && (await seedDemo(ctx, readSeedOutput(config.seedOutputPath)))) console.log('demo data seeded');
-await tick(ctx);
+const seeded = env.SEED !== '0' && (await seedDemo(ctx, readSeedOutput(config.seedOutputPath), { water: env.SEED_WATER === '1' }));
+if (seeded) console.log(`demo data seeded; cabinet of «${seeded.shop.name}»: ${config.publicUrl}/shop/${seeded.shop.id} key ${seeded.adminToken}`);
 
-const bot = env.TELEGRAM_BOT_TOKEN ? await startBot(ctx, env.TELEGRAM_BOT_TOKEN) : null;
-if (!bot) console.log('TELEGRAM_BOT_TOKEN not set: bot disabled, web inbox still works');
+const bot = config.botToken ? await startBot(ctx, config.botToken) : null;
+if (!bot) console.log('Telegram bot is off (no TELEGRAM_BOT_TOKEN or Telegram unreachable); the web inbox still works');
 
 const app = buildApp(ctx);
 await app.listen({ port, host: env.HOST || '0.0.0.0' });
 const stop = startScheduler(ctx, Number(env.TICK_MS) || 30_000);
-console.log(`Регуляр API on :${port} · ports ${JSON.stringify(ports.sources)} · demo ${config.demoMode ? 'on' : 'off'}`);
+console.log(`Регуляр API on :${port} · YooKassa ${config.defaultMcpToken ? 'live (demo shops use YOOKASSA_MCP_TOKEN)' : 'offline stub'} · LLM ${ctx.ports.ai.enabled ? 'on' : 'fallback'} · demo ${config.demoMode ? 'on' : 'off'}`);
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const)
   process.once(sig, async () => {

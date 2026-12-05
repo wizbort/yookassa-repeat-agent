@@ -1,114 +1,187 @@
-// Public read-only endpoints for the jury page (/demo) + clock control behind DEMO_MODE=1.
+// Public read-only endpoints for the jury page (/demo): demo shops only, contacts masked,
+// no tokens or payment method ids. Clock control behind DEMO_MODE=1, rate-limited.
 import type { FastifyInstance } from 'fastify';
+import { buyerToken } from './auth.ts';
 import { logEvent, type Ctx } from './ctx.ts';
-import { many, type ShopRow } from './db/repo.ts';
-import { pollPayments } from './flow.ts';
+import { many, one, type EventRow, type OrderRow, type ShopRow } from './db/repo.ts';
+import { HttpError } from './errors.ts';
+import { pollPayments } from './money.ts';
 import { tick } from './scheduler.ts';
-import { readSeedOutput, seedDemo } from './seed.ts';
-import { dashboard, HttpError } from './shops.ts';
+import { connectSecondShop, readSeedOutput, seedDemo } from './seed.ts';
+import { dashboard } from './shops.ts';
 import { stubPay, stubPayInvoice } from './stubs/yookassa.ts';
 import { DAY } from './util.ts';
 
-const TABLES = ['events', 'payments_log', 'orders', 'estimates', 'mandates', 'purchases', 'payment_methods', 'memberships', 'buyers', 'products', 'shops'];
+const TABLES = ['events', 'payments', 'orders', 'estimates', 'mandates', 'purchases', 'memberships', 'buyers', 'products', 'shops'];
+const DEMO_SHOPS = `(SELECT id FROM shops WHERE is_demo = 1)`;
+
+/** DoD step (ARCHITECTURE.md «Definition of done») for each event type. */
+const STEP: Record<string, number> = {
+  'shop.connected': 1,
+  'catalog.cleaned': 1,
+  'buyer.joined': 2,
+  'storefront.checkout': 2,
+  'mandate.offered': 2,
+  'mandate.accepted': 2,
+  'demo.seeded': 2,
+  'order.planned': 3,
+  'order.reminded': 3,
+  'consumption.updated': 3,
+  'reply.parsed': 3,
+  'order.silence': 3,
+  'order.confirmed': 4,
+  'stock.auto_confirmed': 4,
+  'stock.requested': 4,
+  'stock.confirmed': 4,
+  'charge.started': 4,
+  'payment.succeeded': 4,
+  'receipt.registered': 4,
+  'mandate.planned': 4,
+  'invoice.created': 5,
+  'order.substituted': 5,
+  'charge.failed': 5,
+  'charge.retry': 5,
+  'refund.created': 5,
+  'stock.timeout': 5,
+  'mandate.cancel': 5,
+  'order.cancelled': 5,
+};
+const TOOL_TITLE: Record<string, string> = {
+  create_payment: 'MCP ЮKassa: создать платёж',
+  get_payment: 'MCP ЮKassa: статус платежа',
+  get_payments: 'MCP ЮKassa: список платежей',
+  create_invoice: 'MCP ЮKassa: счёт со ссылкой на оплату',
+  get_invoice: 'MCP ЮKassa: статус счёта',
+  create_refund: 'MCP ЮKassa: возврат',
+  get_receipts: 'MCP ЮKassa: чек 54-ФЗ',
+};
+const TOOL_STEP: Record<string, number> = { create_invoice: 5, get_invoice: 5, create_refund: 5 };
+
+type Ev = EventRow & { shopName: string | null };
+
+export function timeline(ctx: Ctx, limit = 200) {
+  const rows = many<Ev>(
+    ctx.db,
+    `SELECT e.*, s.name AS shop_name FROM events e LEFT JOIN shops s ON s.id = e.shop_id
+     WHERE (e.shop_id IS NULL OR e.shop_id IN ${DEMO_SHOPS}) AND e.type NOT LIKE 'message.%' AND e.type NOT LIKE 'core.%'
+       AND (json_extract(e.payload, '$.title') IS NOT NULL OR e.type = 'mcp.call')
+       AND NOT (e.type = 'mcp.call' AND json_extract(e.payload, '$.tool') IN ('get_payments','get_refunds') )
+     ORDER BY e.rowid DESC LIMIT ?`,
+    limit,
+  ).reverse();
+  let step = 1;
+  const events = rows.map((e) => {
+    const p = e.payload as Record<string, any>;
+    if (e.type === 'mcp.call') {
+      step = TOOL_STEP[p.tool] ?? Math.max(step, 2);
+      return {
+        id: e.id,
+        at: e.at,
+        actor: e.actor,
+        step,
+        title: TOOL_TITLE[p.tool] ?? p.tool,
+        detail: e.shopName ?? undefined,
+        real: !!p.real,
+        mcp: { tool: p.tool, args: p.args, status: p.status, receiptStatus: p.receiptStatus ?? undefined, id: p.id ? String(p.id).slice(0, 13) + '…' : undefined },
+      };
+    }
+    step = e.type === 'shop.connected' && p.second ? 6 : (STEP[e.type] ?? step);
+    const sim = e.orderId && one<OrderRow>(ctx.db, 'SELECT payment_id FROM orders WHERE id = ?', e.orderId)?.paymentId?.startsWith('sim-');
+    return { id: e.id, at: e.at, actor: e.actor, step, title: String(p.title), detail: e.shopName ?? undefined, real: !(e.type.startsWith('demo.') || sim) };
+  });
+  return { now: ctx.clock.now().toISOString(), events };
+}
 
 export function metrics(ctx: Ctx) {
   const n = (sql: string) => ctx.db.get<{ n: number }>(sql)!.n;
-  const ev = (type: string) => n(`SELECT COUNT(*) AS n FROM events WHERE type = '${type}'`);
+  const mcp = (where = '') => n(`SELECT COUNT(*) AS n FROM events WHERE type = 'mcp.call' AND shop_id IN ${DEMO_SHOPS} ${where}`);
   return {
-    // Baymard Institute checkout benchmark: an average checkout has ~5 steps and ~11 form fields.
-    before: { steps: 5, fields: 11, label: 'Повторный заказ на сайте: найти товар → корзина → адрес → оплата → подтверждение', source: 'Baymard Institute, checkout usability benchmark' },
-    after: { steps: 1, fields: 0, taps: 1, label: 'Одно «Подтверждаю» в напоминании; списание по сохранённому способу оплаты с чеком' },
-    live: {
-      shops: n('SELECT COUNT(*) AS n FROM shops'),
-      buyers: n('SELECT COUNT(*) AS n FROM buyers'),
-      activeMandates: n(`SELECT COUNT(*) AS n FROM mandates WHERE status = 'active'`),
-      offers: ev('mandate.offered'),
-      reminders: n(`SELECT COUNT(*) AS n FROM events WHERE type = 'order.status' AND json_extract(payload, '$.to') = 'reminded' AND json_extract(payload, '$.event') = 'remind'`),
-      answers: ev('order.answer'),
-      chargesBySavedMethod: n(`SELECT COUNT(*) AS n FROM events WHERE type = 'charge.decided' AND json_extract(payload, '$.kind') = 'charge_saved_method'`),
-      invoices: n(`SELECT COUNT(*) AS n FROM payments_log WHERE kind = 'invoice'`),
-      failedCharges: ev('charge.failed'),
-      refunds: n(`SELECT COUNT(*) AS n FROM payments_log WHERE kind = 'refund'`),
-      skippedBySilence: n(`SELECT COUNT(*) AS n FROM orders WHERE status = 'skipped' AND note = 'silence'`),
-      paidViaMandates: n(`SELECT COALESCE(SUM(total),0) AS n FROM purchases WHERE source = 'mandate'`),
-    },
+    // Baymard Institute checkout benchmark: the average checkout has ~5 steps and ~11 form fields.
+    before: { steps: 5, fields: 11, source: 'Baymard Institute: средний чекаут — 5 шагов и 11 полей формы' },
+    after: { steps: 1, fields: 0, taps: 1 },
+    mcpCalls: mcp(),
+    realMcpCalls: mcp(`AND json_extract(payload, '$.real') = 1`),
+    payments: mcp(`AND json_extract(payload, '$.tool') = 'create_payment'`),
+    receipts: mcp(`AND json_extract(payload, '$.tool') = 'get_receipts' AND json_extract(payload, '$.receiptStatus') = 'succeeded'`),
+    shops: n(`SELECT COUNT(*) AS n FROM shops WHERE is_demo = 1`),
+    activeMandates: n(`SELECT COUNT(*) AS n FROM mandates WHERE status = 'active' AND shop_id IN ${DEMO_SHOPS}`),
+    reminders: n(`SELECT COUNT(*) AS n FROM events WHERE type = 'order.reminded' AND shop_id IN ${DEMO_SHOPS}`),
+    chargedViaMandates: n(`SELECT COALESCE(SUM(total),0) AS n FROM purchases WHERE source = 'mandate' AND shop_id IN ${DEMO_SHOPS}`),
   };
 }
 
+const mask = (s: string) => s.replace(/^(.)(.*)(@.*)$/, (_, a, b, c) => a + '*'.repeat(Math.min(5, b.length)) + c).replace(/^(\d{4})\d+(\d{2})$/, '$1*****$2');
+
 export function registerDemoRoutes(app: FastifyInstance, ctx: Ctx) {
-  app.get<{ Querystring: { limit?: string; shopId?: string; buyerId?: string; since?: string; types?: string } }>('/api/demo/timeline', async (req) => {
-    const q = req.query;
-    const where: string[] = [];
-    const args: string[] = [];
-    if (q.shopId) where.push('e.shop_id = ?'), args.push(q.shopId);
-    if (q.buyerId) where.push('e.buyer_id = ?'), args.push(q.buyerId);
-    if (q.since) where.push('e.at > ?'), args.push(q.since);
-    if (q.types) {
-      const types = q.types.split(',').filter(Boolean);
-      where.push(`e.type IN (${types.map(() => '?').join(',')})`), args.push(...types);
-    }
-    const limit = Math.min(500, Math.max(1, Number(q.limit) || 100));
-    const events = many<Record<string, unknown>>(
+  const demoShop = (invite = 'hvost') => {
+    const s = one<ShopRow>(ctx.db, 'SELECT * FROM shops WHERE invite_code = ? AND is_demo = 1', invite);
+    if (!s) throw new HttpError(404, 'Демо-магазин не найден');
+    return s;
+  };
+  app.get('/api/demo/timeline', async () => timeline(ctx));
+  app.get('/api/demo/metrics', async () => metrics(ctx));
+  app.get<{ Querystring: { shop?: string } }>('/api/demo/dashboard', async (req) => dashboard(ctx, demoShop(req.query.shop === 'rodnik' ? 'rodnik' : 'hvost').id));
+  app.get('/api/demo/shops', async () => many<ShopRow>(ctx.db, 'SELECT * FROM shops WHERE is_demo = 1 ORDER BY created_at').map((s) => dashboard(ctx, s.id)));
+  /** Links that open the web app as a demo buyer (no Telegram needed). Demo shops only. */
+  app.get('/api/demo/buyers', async () => {
+    if (!ctx.config.demoMode) throw new HttpError(403, 'Только в DEMO_MODE=1');
+    return many<{ id: string; name: string; contact: { email?: string; phone?: string }; inviteCode: string; shopName: string }>(
       ctx.db,
-      `SELECT e.*, s.name AS shop_name, b.name AS buyer_name FROM events e
-       LEFT JOIN shops s ON s.id = e.shop_id LEFT JOIN buyers b ON b.id = e.buyer_id
-       ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY e.at DESC, e.rowid DESC LIMIT ${limit}`,
-      ...args,
-    );
-    return { now: ctx.clock.now().toISOString(), events };
+      `SELECT b.id, b.name, b.contact, s.invite_code, s.name AS shop_name FROM buyers b JOIN memberships m ON m.buyer_id = b.id JOIN shops s ON s.id = m.shop_id WHERE s.is_demo = 1 ORDER BY s.created_at, b.created_at`,
+    ).map((b) => ({
+      name: b.name,
+      shop: b.shopName,
+      contact: mask(b.contact.email ?? b.contact.phone ?? ''),
+      link: `${ctx.config.publicUrl}/s/${b.inviteCode}?t=${buyerToken(b.id, ctx.config.appSecret, ctx.clock.now(), 2)}`,
+    }));
   });
 
-  app.get('/api/demo/shops', async () => ({
-    shops: many<ShopRow>(ctx.db, 'SELECT * FROM shops ORDER BY created_at').map((s) => dashboard(ctx, s.id)),
-  }));
-  app.get<{ Params: { id: string } }>('/api/demo/shops/:id/dashboard', async (req) => dashboard(ctx, req.params.id));
-  app.get('/api/demo/metrics', async () => metrics(ctx));
-  app.get('/api/demo/state', async () => ({
-    now: ctx.clock.now().toISOString(),
-    offsetDays: 'offsetMs' in ctx.clock ? Number(ctx.clock.offsetMs) / DAY : 0,
-    demoMode: ctx.config.demoMode,
-    ports: ctx.ports.sources,
-    buyers: many(ctx.db, 'SELECT id, name, contact FROM buyers ORDER BY created_at'),
-    shops: many(ctx.db, 'SELECT id, name, category, invite_code, stock_mode FROM shops ORDER BY created_at'),
-  }));
-
-  const demoOnly = () => {
+  let last = 0;
+  const guard = () => {
     if (!ctx.config.demoMode) throw new HttpError(403, 'Только в DEMO_MODE=1');
+    const wait = last + ctx.config.simulateCooldownMs - Date.now();
+    if (wait > 0) throw Object.assign(new HttpError(429, `Подождите ${Math.ceil(wait / 1000)} с`), { retryAfter: Math.ceil(wait / 1000) });
+    last = Date.now();
   };
 
-  /** Fast-forward: moves the clock in 6-hour steps and runs the scheduler at each step. */
-  app.post<{ Body: { days?: number; hours?: number } }>('/api/demo/simulate', async (req) => {
-    demoOnly();
-    const clock = ctx.clock as { advance?: (ms: number) => void };
-    if (!clock.advance) throw new HttpError(400, 'Часы не управляемые');
-    const total = (Number(req.body?.days) || 0) * DAY + (Number(req.body?.hours) || 0) * 3_600_000;
-    if (total <= 0 || total > 90 * DAY) throw new HttpError(400, 'days/hours: от 1 часа до 90 дней');
-    const step = 6 * 3_600_000;
-    logEvent(ctx, 'system', 'demo.simulate', { hours: total / 3_600_000 });
-    for (let done = 0; done < total; done += step) {
-      clock.advance(Math.min(step, total - done));
-      await tick(ctx);
+  /** advance: moves the virtual clock in 6-hour steps and runs the scheduler at each step; never rewrites data. */
+  app.post<{ Body: { action?: string; days?: number; hours?: number } }>('/api/demo/simulate', async (req, reply) => {
+    try {
+      guard();
+    } catch (e) {
+      if ((e as { retryAfter?: number }).retryAfter) reply.header('retry-after', String((e as { retryAfter: number }).retryAfter));
+      throw e;
     }
-    return { now: ctx.clock.now().toISOString(), metrics: metrics(ctx).live };
-  });
-  app.post('/api/demo/tick', async () => {
-    demoOnly();
-    await tick(ctx);
-    return { now: ctx.clock.now().toISOString() };
-  });
-  app.post('/api/demo/reset', async () => {
-    demoOnly();
-    ctx.db.tx(() => TABLES.forEach((t) => ctx.db.run(`DELETE FROM ${t}`)));
-    await seedDemo(ctx, readSeedOutput(ctx.config.seedOutputPath));
-    await tick(ctx);
-    return { ok: true };
+    const b = req.body ?? {};
+    const out = readSeedOutput(ctx.config.seedOutputPath);
+    if (b.action === 'reset') {
+      ctx.db.tx(() => TABLES.forEach((t) => ctx.db.run(`DELETE FROM ${t}`)));
+      await seedDemo(ctx, out);
+      await tick(ctx);
+    } else if (b.action === 'connect_second_shop') {
+      await connectSecondShop(ctx, out);
+      await tick(ctx);
+    } else {
+      const clock = ctx.clock as { advance?: (ms: number) => void };
+      if (!clock.advance) throw new HttpError(400, 'Часы не управляемые');
+      const total = (Number(b.days) || 0) * DAY + (Number(b.hours) || 0) * 3_600_000;
+      if (total <= 0 || total > 60 * DAY) throw new HttpError(400, 'Сдвиг: от 1 часа до 60 дней');
+      logEvent(ctx, 'system', 'demo.simulate', `Демо: время перемотано на ${Math.round((total / DAY) * 10) / 10} дн.`, {});
+      for (let done = 0; done < total; done += 6 * 3_600_000) {
+        clock.advance(Math.min(6 * 3_600_000, total - done));
+        await tick(ctx);
+      }
+    }
+    return timeline(ctx);
   });
 
-  // Offline hosted-payment page for the YooKassa stub: "pays" and returns to the web app.
+  // Offline hosted payment page of the YooKassa stub: "pays" and returns to the web app.
   app.get<{ Params: { id: string } }>('/api/demo/stub-pay/:id', async (req, reply) => {
-    const ok = req.params.id.startsWith('inv_') ? stubPayInvoice(req.params.id) : stubPay(req.params.id);
-    if (!ok) throw new HttpError(404, 'Платёж не найден или уже оплачен');
+    const id = req.params.id;
+    if (!(id.startsWith('sim-inv-') ? stubPayInvoice(id) : stubPay(id))) throw new HttpError(404, 'Платёж не найден или уже оплачен');
     await pollPayments(ctx);
-    return reply.redirect(`${ctx.config.publicUrl}/?paid=${encodeURIComponent(req.params.id)}`);
+    const o = one<OrderRow>(ctx.db, 'SELECT * FROM orders WHERE payment_id = ? OR invoice_id = ?', id, id);
+    const back = o?.returnUrl ?? `${ctx.config.publicUrl}/`;
+    return reply.redirect(`${back}${back.includes('?') ? '&' : '?'}paid=${encodeURIComponent(o?.id ?? id)}`);
   });
 }

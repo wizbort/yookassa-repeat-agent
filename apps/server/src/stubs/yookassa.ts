@@ -1,25 +1,30 @@
-// Offline stand-in for packages/yookassa. Shared in-process state so every client sees
-// the same payments. Payment methods starting with "pm_fail" are declined (demo of a failed charge).
+// Offline stand-in for the YooKassa MCP client (same interface as @regulyar/yookassa).
+// Shared in-process state, so every client instance sees the same payments.
+// Ids start with "sim-". Saved methods starting with "pm_fail" are declined (failed-charge demo, labelled simulated).
 import { randomUUID } from 'node:crypto';
-import type { InvoiceInfo, PaymentInfo, ReceiptInfo, ReceiptInput, YooKassaClient } from '../ports.ts';
+import type { FiscalReceipt, Invoice, Payment, Refund, YooKassaClient } from '@regulyar/yookassa';
 
-const payments = new Map<string, PaymentInfo & { amount: number }>();
-const invoices = new Map<string, InvoiceInfo>();
-const receipts: ReceiptInfo[] = [];
+type StubPayment = Payment & { cancellationReason?: string };
+const payments = new Map<string, StubPayment>();
+const invoices = new Map<string, Invoice>();
+const refunds = new Map<string, Refund>();
+const receipts: FiscalReceipt[] = [];
 
-/** Base for stub hosted pages (the server serves /api/demo/stub-pay/:id). */
-export const stubConfig = { publicUrl: 'http://localhost:3000' };
+/** Base URL of this server, for the stub hosted page (/api/demo/stub-pay/:id). */
+export const stubConfig = { apiUrl: 'http://localhost:3000' };
 
-function addReceipt(r: Omit<ReceiptInfo, 'id' | 'status'>) {
-  // registration is asynchronous in YooKassa: pending first, succeeded on the next read
-  receipts.push({ id: randomUUID(), status: 'pending', ...r });
+const now = () => new Date().toISOString();
+
+function addReceipt(r: Pick<FiscalReceipt, 'type' | 'paymentId' | 'refundId'>) {
+  // like YooKassa: pending right after creation, registered on a later read
+  receipts.push({ id: `stub-${randomUUID()}`, status: 'pending', items: [], ...r });
 }
 
 export function stubPay(paymentId: string) {
   const p = payments.get(paymentId);
   if (!p || p.status !== 'pending') return false;
   p.status = 'succeeded';
-  if (!p.paymentMethodId) p.paymentMethodId = 'pm_' + randomUUID();
+  p.paymentMethodId ??= `pm_${randomUUID()}`;
   addReceipt({ type: 'payment', paymentId });
   return true;
 }
@@ -27,73 +32,69 @@ export function stubPay(paymentId: string) {
 export function stubPayInvoice(invoiceId: string) {
   const inv = invoices.get(invoiceId);
   if (!inv || inv.status !== 'pending') return false;
+  const id = `sim-${randomUUID()}`;
+  payments.set(id, { id, status: 'succeeded', amount: inv.amount, createdAt: now() });
   inv.status = 'succeeded';
-  inv.paymentId = randomUUID();
-  payments.set(inv.paymentId, { id: inv.paymentId, status: 'succeeded', amount: 0 });
-  addReceipt({ type: 'payment', paymentId: inv.paymentId });
+  inv.payment = { id, status: 'succeeded' };
+  addReceipt({ type: 'payment', paymentId: id });
   return true;
 }
 
+const page = <T>(items: T[]) => ({ items });
+
 export function createStubYooKassa(): YooKassaClient {
-  return {
-    async createPayment(i) {
-      const id = randomUUID();
-      let p: PaymentInfo & { amount: number };
-      if (i.paymentMethodId?.startsWith('pm_fail')) {
-        p = { id, status: 'canceled', amount: i.amount, cancellationReason: 'insufficient_funds' };
-      } else if (i.paymentMethodId) {
-        p = { id, status: 'succeeded', amount: i.amount, paymentMethodId: i.paymentMethodId };
+  const client = {
+    async createPayment(p: { amount: number; description: string; paymentMethodId?: string }) {
+      const id = `sim-${randomUUID()}`;
+      const base = { id, amount: p.amount, description: p.description, createdAt: now() };
+      let pay: StubPayment;
+      if (p.paymentMethodId?.startsWith('pm_fail')) pay = { ...base, status: 'canceled', cancellationReason: 'insufficient_funds' };
+      else if (p.paymentMethodId) {
+        pay = { ...base, status: 'succeeded', paymentMethodId: p.paymentMethodId };
         addReceipt({ type: 'payment', paymentId: id });
-      } else {
-        p = { id, status: 'pending', amount: i.amount, confirmationUrl: `${stubConfig.publicUrl}/api/demo/stub-pay/${id}` };
-      }
-      payments.set(id, p);
-      return { ...p };
+      } else pay = { ...base, status: 'pending', confirmationUrl: `${stubConfig.apiUrl}/api/demo/stub-pay/${id}` };
+      payments.set(id, pay);
+      return { ...pay };
     },
-    async getPayment(id) {
+    async getPayment(id: string) {
       const p = payments.get(id);
       if (!p) throw new Error(`payment ${id} not found`);
       return { ...p };
     },
-    async createInvoice(i) {
-      const id = 'inv_' + randomUUID();
-      const inv: InvoiceInfo = { id, status: 'pending', url: `${stubConfig.publicUrl}/api/demo/stub-pay/${id}` };
+    async getPayments(f: { createdAtGte?: string } = {}) {
+      return page([...payments.values()].filter((p) => !f.createdAtGte || p.createdAt >= f.createdAtGte).map((p) => ({ ...p })));
+    },
+    async createInvoice(p: { amount: number }) {
+      const id = `sim-inv-${randomUUID()}`;
+      const inv: Invoice = { id, status: 'pending', amount: p.amount, url: `${stubConfig.apiUrl}/api/demo/stub-pay/${id}` };
       invoices.set(id, inv);
-      void i;
       return { ...inv };
     },
-    async getInvoice(id) {
+    async getInvoice(id: string) {
       const inv = invoices.get(id);
       if (!inv) throw new Error(`invoice ${id} not found`);
       return { ...inv };
     },
-    async createRefund(i) {
-      const id = randomUUID();
-      addReceipt({ type: 'refund', paymentId: i.paymentId, refundId: id });
-      return { id, status: 'succeeded' };
+    async createRefund(p: { paymentId: string; amount: number }) {
+      const r: Refund = { id: `sim-${randomUUID()}`, paymentId: p.paymentId, status: 'succeeded', amount: p.amount, createdAt: now() };
+      refunds.set(r.id, r);
+      addReceipt({ type: 'refund', paymentId: p.paymentId, refundId: r.id });
+      return { ...r };
     },
-    async getReceipts(q) {
-      const found = receipts.filter((r) => (q.paymentId ? r.paymentId === q.paymentId : true) && (q.refundId ? r.refundId === q.refundId : true));
+    async getRefund(id: string) {
+      const r = refunds.get(id);
+      if (!r) throw new Error(`refund ${id} not found`);
+      return { ...r };
+    },
+    async getRefunds() {
+      return page([...refunds.values()]);
+    },
+    async getReceipts(q: { paymentId?: string; refundId?: string } = {}) {
+      const found = receipts.filter((r) => (q.refundId ? r.refundId === q.refundId : r.paymentId === q.paymentId && r.type === 'payment'));
       const out = found.map((r) => ({ ...r }));
       for (const r of found) r.status = 'succeeded';
-      return out;
+      return page(out);
     },
   };
-}
-
-export function buildStubReceipt(i: ReceiptInput) {
-  return {
-    customer: i.contact.email ? { email: i.contact.email } : { phone: i.contact.phone },
-    tax_system_code: i.taxSystemCode,
-    items: i.items.map((x) => ({
-      description: x.title.slice(0, 128),
-      quantity: x.qty.toFixed(2),
-      amount: { value: (x.price / 100).toFixed(2), currency: 'RUB' },
-      vat_code: i.vatCode,
-      payment_subject: 'commodity',
-      payment_mode: 'full_payment',
-      measure: 'piece',
-    })),
-    internet: true,
-  };
+  return client as unknown as YooKassaClient;
 }

@@ -7,7 +7,8 @@ import { handleAction, handleText } from './actions.ts';
 import type { Button, Ctx } from './ctx.ts';
 import { buyerByTelegram, many, mandateById, productById, type MandateRow, type ShopRow } from './db/repo.ts';
 import { mandateAction } from './flow.ts';
-import { buyerShops, createShop, dashboard, HttpError, joinShop, setContact, shopLinks } from './shops.ts';
+import { buyerToken } from './auth.ts';
+import { buyerShops, createShop, dashboard, hasContact, HttpError, joinShop, setContact } from './shops.ts';
 import { rub, ruDate } from './util.ts';
 
 type Draft = { name?: string; category?: ShopCategory; token?: string; stockMode?: 'auto' | 'manual' };
@@ -45,10 +46,16 @@ export function keyboard(rows: Button[][] = []) {
 const fallbackLinks = (rows: Button[][] = []) =>
   rows.flat().filter((b) => b.url && !publicLink(b.url)).map((b) => `\n${b.text}: ${b.url}`).join('');
 
-function storefrontButton(ctx: Ctx, shop: { id: string; name: string }, buyerId: string) {
-  const url = `${ctx.config.publicUrl}/shop/${shop.id}?buyer=${buyerId}`;
-  if (url.startsWith('https://')) return new InlineKeyboard().webApp(`Витрина «${shop.name}»`, url);
-  return publicLink(url) ? new InlineKeyboard().url(`Витрина «${shop.name}»`, url) : undefined;
+/** Web link with a signed buyer token: works outside Telegram too (Telegram is throttled in Russia). */
+const webLink = (ctx: Ctx, inviteCode: string, buyerId: string) =>
+  `${ctx.config.publicUrl}/s/${inviteCode}?t=${buyerToken(buyerId, ctx.config.appSecret, ctx.clock.now())}`;
+
+function storefrontButton(ctx: Ctx, shop: { inviteCode: string; name: string }, buyerId: string) {
+  const kb = new InlineKeyboard();
+  const mini = `${ctx.config.publicUrl}/s/${shop.inviteCode}`;
+  if (mini.startsWith('https://')) kb.webApp(`Витрина «${shop.name}»`, mini).row();
+  const web = webLink(ctx, shop.inviteCode, buyerId);
+  return publicLink(web) ? kb.url('Открыть в браузере', web) : mini.startsWith('https://') ? kb : undefined;
 }
 
 export async function startBot(ctx: Ctx, token: string) {
@@ -89,7 +96,7 @@ export async function startBot(ctx: Ctx, token: string) {
           `Вы подключены к «${shop.name}». Покупайте на витрине как обычно. Когда заметим, что вы берёте что-то регулярно, предложим поручение: привозить, когда заканчивается, в пределах бюджета.`,
           { reply_markup: storefrontButton(ctx, shop, buyer.id) },
         );
-        if (!buyer.contact.email && !buyer.contact.phone) return askContact(c);
+        if (!hasContact(buyer)) return askContact(c);
         return c.reply('Меню внизу.', { reply_markup: MENU });
       } catch (e) {
         return c.reply(e instanceof HttpError ? e.message : 'Не получилось подключиться, попробуйте ещё раз.');
@@ -106,7 +113,7 @@ export async function startBot(ctx: Ctx, token: string) {
     if (!shops.length) return c.reply('Магазинов пока нет.');
     for (const s of shops) {
       const kb = storefrontButton(ctx, s, buyer.id);
-      await c.reply(`«${s.name}»${kb ? '' : `\nВитрина: ${ctx.config.publicUrl}/shop/${s.id}?buyer=${buyer.id}`}`, { reply_markup: kb });
+      await c.reply(`«${s.name}»${kb ? '' : `\nВитрина: ${webLink(ctx, s.inviteCode, buyer.id)}`}`, { reply_markup: kb });
     }
   });
 
@@ -191,9 +198,12 @@ export async function startBot(ctx: Ctx, token: string) {
   async function finishShop(c: Context, draft: Draft, csv: string) {
     states.delete(c.chat!.id);
     const r = await createShop(ctx, { name: draft.name!, category: draft.category!, token: draft.token, stockMode: draft.stockMode, ownerTelegramId: c.from!.id, csv });
-    const links = r.links;
-    await c.reply(`Готово! «${r.shop.name}»: ${r.products.length} товаров на витрине.\nСсылка для покупателей: ${links.telegram ?? links.web}\nВеб-версия (если Telegram тормозит): ${links.web}`);
-    const png = await QRCode.toBuffer(links.telegram ?? links.web, { width: 512, margin: 2 });
+    await c.reply(
+      `Готово! «${r.shop.name}»: ${r.catalog?.products.length ?? 0} товаров на витрине.\n` +
+        `Ссылка для покупателей: ${r.inviteUrl}\nВеб-версия (если Telegram тормозит): ${r.shop.webUrl}\n` +
+        `Кабинет: ${ctx.config.publicUrl}/shop/${r.shop.id}\nКлюч кабинета (показываем один раз, сохраните): ${r.adminToken}`,
+    );
+    const png = await QRCode.toBuffer(r.inviteUrl, { width: 512, margin: 2 });
     await c.replyWithPhoto(new InputFile(png, 'qr.png'), { caption: 'QR для чека, упаковки или кассы' });
   }
 
@@ -275,14 +285,14 @@ export async function startBot(ctx: Ctx, token: string) {
 
 function summary(ctx: Ctx, shop: ShopRow) {
   const d = dashboard(ctx, shop.id);
-  const top = d.forecast.byProduct.slice(0, 3).map((p) => `• ${p.title}: ${p.qty} шт. на ${rub(p.revenue)}`).join('\n');
-  const links = shopLinks(ctx, shop);
+  const top = d.forecastDemand.slice(0, 3).map((p) => `• ${p.title}: ${p.qty} ${p.unit} на ${rub(p.revenue)}`).join('\n');
   return (
-    `«${shop.name}»\nПокупателей: ${d.totals.buyers}, поручений: ${d.totals.activeMandates}\n` +
-    `Прогноз выручки по поручениям на 30 дней: ${rub(d.totals.forecastRevenue30d)}\n` +
-    (top ? `Спрос на 30 дней:\n${top}\n` : '') +
+    `«${shop.name}»\nПокупателей с поручениями: ${d.regularBuyers.filter((b) => b.mandateStatus === 'active').length}\n` +
+    `Прогноз выручки по поручениям на 30 дней: ${rub(d.forecastRevenue)}\n` +
+    (top ? `Спрос на 30 дней (для закупки):\n${top}\n` : '') +
     `Ближайших заказов: ${d.upcomingOrders.length}` +
-    (d.lostByStockTimeout.orders ? `\nНе подтвердили наличие вовремя: ${d.lostByStockTimeout.orders} заказ(ов) на ${rub(d.lostByStockTimeout.revenue)} — с МойСкладом это автоматически.` : '') +
-    `\nСсылка-приглашение: ${links.telegram ?? links.web}\nКабинет: ${ctx.config.publicUrl}/merchant/${shop.id}`
+    (d.pendingStock.length ? `\nЖдут подтверждения наличия: ${d.pendingStock.length}` : '') +
+    (d.lostByStockTimeout.text ? `\n${d.lostByStockTimeout.text}` : '') +
+    `\nСсылка-приглашение: ${d.shop.inviteUrl}\nКабинет: ${ctx.config.publicUrl}/shop/${shop.id}`
   );
 }

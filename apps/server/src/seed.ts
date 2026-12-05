@@ -1,146 +1,171 @@
-// Offline demo data: two shops, four buyers, purchase history relative to "now".
-// If scripts/seed-output.json exists (real test payments made via MCP), its payment ids,
-// saved payment methods and intended purchase dates replace the stub ones.
+// Demo data. Shop «Хвост и Миска» at start; «Родник 19» when the demo connects the second shop.
+// scripts/seed-output.json (real test payments made via MCP by scripts/seed-demo.ts) supplies
+// real payment ids, saved payment methods and intended purchase dates; without it the same
+// history is generated offline with simulated ids.
 import { existsSync, readFileSync } from 'node:fs';
 import type { PackSize } from '@regulyar/core';
+import { hashToken, newAdminToken } from './auth.ts';
 import { logEvent, nowIso, type Ctx } from './ctx.ts';
-import { insert, newId, one, savePaymentMethod, type MandateRow, type ProductRow } from './db/repo.ts';
+import { insert, logPayment, newId, one, savePaymentMethod, type MandateRow, type ProductRow, type ShopRow } from './db/repo.ts';
 import { maybeOffer, recordPurchase } from './orders.ts';
-import { encrypt, addDays } from './util.ts';
+import { addDays, encrypt } from './util.ts';
 
 type P = [sku: string, title: string, key: string, pack: PackSize | null, rub: number, category: string, inStock?: boolean];
+type ShopKey = 'pets' | 'water';
 
-const SHOPS = {
+const SHOPS: Record<ShopKey, { name: string; category: 'pets' | 'water'; inviteCode: string; stockMode: 'auto' | 'manual'; products: P[] }> = {
   pets: {
     name: 'Хвост и Миска',
-    category: 'pets' as const,
+    category: 'pets',
     inviteCode: 'hvost',
-    stockMode: 'auto' as const,
+    stockMode: 'auto',
     products: [
-      ['CAT-DRY-2', 'Корм сухой для кошек, индейка, 2 кг', 'cat-dry-turkey', { value: 2, unit: 'kg' }, 2490, 'Корм для кошек'],
-      ['CAT-DRY-4', 'Корм сухой для кошек, индейка, 4 кг', 'cat-dry-turkey', { value: 4, unit: 'kg' }, 4990, 'Корм для кошек'],
-      ['CAT-WET-24', 'Влажный корм для кошек, 24 пауча по 85 г', 'cat-wet', { value: 24, unit: 'pcs' }, 1560, 'Корм для кошек'],
-      ['LITTER-10', 'Наполнитель древесный, 10 л', 'litter-wood', { value: 10, unit: 'l' }, 890, 'Наполнители'],
-      ['DOG-DRY-12', 'Корм для собак средних пород, 12 кг', 'dog-dry-medium', { value: 12, unit: 'kg' }, 6900, 'Корм для собак', false],
-      ['DOG-DRY-15', 'Корм для собак средних пород, 15 кг', 'dog-dry-medium', { value: 15, unit: 'kg' }, 8490, 'Корм для собак'],
-      ['TOY-MOUSE', 'Игрушка «Мышь» с кошачьей мятой', 'toy-mouse', null, 290, 'Игрушки'],
-    ] as P[],
+      ['RC-URI-2', 'Royal Canin Urinary S/O, 2 кг', 'rc-urinary', { value: 2, unit: 'kg' }, 2990, 'Корм для кошек'],
+      ['RC-URI-4', 'Royal Canin Urinary S/O, 4 кг', 'rc-urinary', { value: 4, unit: 'kg' }, 5490, 'Корм для кошек'],
+      ['LITTER-10', 'Наполнитель комкующийся, 10 л', 'litter-clump', { value: 10, unit: 'l' }, 890, 'Наполнители'],
+      ['PP-MED-3', 'Purina Pro Plan Medium Adult, 3 кг', 'proplan-medium', { value: 3, unit: 'kg' }, 2550, 'Корм для собак'],
+      ['DOG-12', 'Корм для собак средних пород, 12 кг', 'dog-medium', { value: 12, unit: 'kg' }, 6900, 'Корм для собак', false],
+      ['DOG-15', 'Корм для собак средних пород, 15 кг', 'dog-medium', { value: 15, unit: 'kg' }, 8490, 'Корм для собак'],
+      ['DENT-7', 'Лакомство дентальное, 7 шт', 'dental-treat', { value: 7, unit: 'pcs' }, 390, 'Лакомства'],
+      ['TOY-MOUSE', 'Игрушка-мышь с кошачьей мятой', 'toy-mouse', null, 250, 'Игрушки'],
+    ],
   },
   water: {
     name: 'Родник 19',
-    category: 'water' as const,
+    category: 'water',
     inviteCode: 'rodnik',
-    stockMode: 'manual' as const,
+    stockMode: 'manual',
     products: [
-      ['W-19', 'Вода питьевая, бутыль 19 л', 'water-19', { value: 19, unit: 'l' }, 450, 'Вода'],
+      ['W-19', 'Вода питьевая, 19 л', 'water-19', { value: 19, unit: 'l' }, 410, 'Вода'],
       ['W-5', 'Вода питьевая, 5 л', 'water-5', { value: 5, unit: 'l' }, 190, 'Вода'],
-      ['PUMP', 'Помпа механическая для бутыли', 'pump', null, 590, 'Аксессуары'],
-      ['CUPS', 'Стаканчики, 100 шт', 'cups', { value: 100, unit: 'pcs' }, 250, 'Аксессуары'],
-    ] as P[],
+      ['PUMP', 'Помпа механическая', 'pump', null, 450, 'Аксессуары'],
+      ['CUPS', 'Стаканчики, 100 шт', 'cups', { value: 100, unit: 'pcs' }, 150, 'Аксессуары'],
+    ],
   },
 };
 
+type Line = [sku: string, qty: number];
 type BuyerSeed = {
   key: string;
   name: string;
-  contact: { email?: string; phone?: string };
-  shop: keyof typeof SHOPS;
+  email: string;
+  shop: ShopKey;
+  /** offline: simulated saved method; "pm_fail…" declines */
   pm: string;
-  /** [sku, qty, daysAgo] */
-  purchases: [string, number, number][];
-  mandate?: { budgetPerOrder: number; budgetPerMonth: number; inDays: number; intervalDays: number };
+  history: [daysAgo: number, lines: Line[]][];
+  /** false: the offer appears live in the demo (next storefront purchase) */
+  offer?: boolean;
+  mandate?: { sku: string; qty: number; budgetPerOrder: number; budgetPerMonth: number; inDays: number; intervalDays: number };
 };
 
+// Same buyers and history as scripts/seed-demo.ts (anna, mikhail, olga, sergey) plus two scenario buyers.
 const BUYERS: BuyerSeed[] = [
-  // two purchases of the same food → the agent proposes a mandate (demo step 2)
-  { key: 'anna', name: 'Анна', contact: { email: 'anna@example.com' }, shop: 'pets', pm: 'pm_demo_anna', purchases: [['CAT-DRY-2', 1, 45], ['CAT-DRY-2', 1, 20]] },
-  // active mandate, the card declines → retry, then «Повторить / Другая карта»
-  { key: 'maria', name: 'Мария', contact: { email: 'maria@example.com' }, shop: 'pets', pm: 'pm_fail_maria', purchases: [['LITTER-10', 2, 40], ['LITTER-10', 2, 20]], mandate: { budgetPerOrder: 300000, budgetPerMonth: 600000, inDays: 4, intervalDays: 20 } },
-  // the 12 kg bag is out of stock → 15 kg substitute, over the order budget → invoice link
-  { key: 'irina', name: 'Ирина', contact: { email: 'irina@example.com' }, shop: 'pets', pm: 'pm_demo_irina', purchases: [['DOG-DRY-12', 1, 80], ['DOG-DRY-12', 1, 38]], mandate: { budgetPerOrder: 750000, budgetPerMonth: 1500000, inDays: 5, intervalDays: 42 } },
-  // water shop without inventory sync → manual stock confirmation
-  { key: 'oleg', name: 'Олег', contact: { phone: '+79990000001' }, shop: 'water', pm: 'pm_demo_oleg', purchases: [['W-19', 2, 30], ['W-19', 2, 16]], mandate: { budgetPerOrder: 150000, budgetPerMonth: 400000, inDays: 4, intervalDays: 14 } },
+  { key: 'anna', name: 'Анна', email: 'anna.demo@example.com', shop: 'pets', pm: 'pm_demo_anna', offer: false, history: [[92, [['RC-URI-2', 1], ['LITTER-10', 1]]], [63, [['RC-URI-2', 1], ['LITTER-10', 1]]], [35, [['RC-URI-2', 2]]], [12, [['LITTER-10', 2], ['TOY-MOUSE', 1]]]] },
+  { key: 'mikhail', name: 'Михаил', email: 'mikhail.demo@example.com', shop: 'pets', pm: 'pm_demo_mikhail', history: [[70, [['PP-MED-3', 1]]], [47, [['PP-MED-3', 1], ['DENT-7', 1]]], [25, [['PP-MED-3', 1]]], [3, [['PP-MED-3', 1], ['DENT-7', 1]]]] },
+  // the saved card declines → automatic retry, then «Повторить / Другая карта» (simulated)
+  { key: 'maria', name: 'Мария', email: 'maria.demo@example.com', shop: 'pets', pm: 'pm_fail_maria', history: [[40, [['LITTER-10', 2]]], [20, [['LITTER-10', 2]]]], mandate: { sku: 'LITTER-10', qty: 2, budgetPerOrder: 300000, budgetPerMonth: 600000, inDays: 4, intervalDays: 20 } },
+  // 12 kg is out of stock → 15 kg substitute with a new date; over the order budget → invoice link
+  { key: 'irina', name: 'Ирина', email: 'irina.demo@example.com', shop: 'pets', pm: 'pm_demo_irina', history: [[80, [['DOG-12', 1]]], [38, [['DOG-12', 1]]]], mandate: { sku: 'DOG-12', qty: 1, budgetPerOrder: 750000, budgetPerMonth: 1500000, inDays: 5, intervalDays: 42 } },
+  { key: 'olga', name: 'Ольга', email: 'olga.demo@example.com', shop: 'water', pm: 'pm_demo_olga', history: [[56, [['W-19', 2], ['PUMP', 1]]], [42, [['W-19', 2]]], [27, [['W-19', 2]]], [13, [['W-19', 2]]]], mandate: { sku: 'W-19', qty: 2, budgetPerOrder: 100000, budgetPerMonth: 300000, inDays: 4, intervalDays: 14 } },
+  { key: 'sergey', name: 'Сергей', email: 'sergey.office.demo@example.com', shop: 'water', pm: 'pm_demo_sergey', history: [[35, [['W-19', 4], ['CUPS', 1]]], [24, [['W-19', 4]]], [12, [['W-19', 5]]], [2, [['W-19', 4], ['CUPS', 1]]]] },
 ];
 
-interface SeedOutputEntry {
-  buyer?: string;
-  email?: string;
-  sku?: string;
-  qty?: number;
-  paymentId?: string;
-  paymentMethodId?: string;
-  paidAt?: string;
-  intendedPaidAt?: string;
-  daysAgo?: number;
+interface SeedOutput {
+  buyers?: Record<string, { paymentMethodId?: string; contact?: { email?: string }; payments?: { paymentId: string; status: string; intendedDate: string; items: { title: string; price: number; qty: number }[] }[] }>;
 }
 
-export function readSeedOutput(path: string): SeedOutputEntry[] {
-  if (!existsSync(path)) return [];
+export function readSeedOutput(path: string): SeedOutput {
+  if (!existsSync(path)) return {};
   try {
-    const j = JSON.parse(readFileSync(path, 'utf8'));
-    const list = Array.isArray(j) ? j : (j.purchases ?? j.payments ?? []);
-    return Array.isArray(list) ? list : [];
+    return JSON.parse(readFileSync(path, 'utf8'));
   } catch {
-    return [];
+    return {};
   }
 }
 
-export async function seedDemo(ctx: Ctx, seedOutput: SeedOutputEntry[] = []) {
-  if (one(ctx.db, `SELECT id FROM shops WHERE invite_code = 'hvost'`)) return false;
-  const now = nowIso(ctx);
-  const shopIds: Record<string, string> = {};
-  const bySku: Record<string, ProductRow> = {};
-  for (const [k, s] of Object.entries(SHOPS)) {
-    const id = newId('s');
-    shopIds[k] = id;
-    insert(ctx.db, 'shops', {
-      id,
-      name: s.name,
-      category: s.category,
-      taxSystemCode: 1,
-      vatCode: 1,
-      mcpToken: encrypt(ctx.config.defaultMcpToken, ctx.config.appSecret),
-      inviteCode: s.inviteCode,
-      stockMode: s.stockMode,
-      ownerTelegramId: null,
-      createdAt: addDays(now, -90),
-    });
-    for (const [sku, title, normalizedKey, packSize, rubles, category, inStock = true] of s.products) {
-      const p: ProductRow = { id: newId('p'), shopId: id, sku, title, normalizedKey, packSize, price: rubles * 100, inStock, category, description: '' };
-      insert(ctx.db, 'products', p);
-      bySku[sku] = p;
-    }
-  }
+// Seed titles are spelled differently on purpose («RC Urinary 2кг», «Вода 19л»); match on word stems + pack size.
+const stems = (t: string) => new Set(t.toLowerCase().replace(/ё/g, 'е').match(/[a-zа-я]{3,}/g)?.map((w) => w.slice(0, 3)) ?? []);
+const ALIAS: Record<string, string> = { rc: 'roy', роя: 'roy', кан: 'can', уро: 'uri', ури: 'uri', про: 'pro', пла: 'pla', мед: 'med', эда: 'adu', бут: 'вод', воды: 'вод' };
+const norm = (t: string) => new Set([...stems(t), ...(/\brc\b/i.test(t) ? ['roy'] : [])].map((s) => ALIAS[s] ?? s));
+const packOf = (t: string) => /(\d+(?:[.,]\d+)?)\s*(кг|л|литр|шт)/i.exec(t)?.slice(1, 3).join('') ?? '';
 
-  for (const b of BUYERS) {
-    const real = seedOutput.filter((e) => e.buyer === b.key || (e.email && e.email === b.contact.email));
-    const buyerId = newId('b');
-    const shopId = shopIds[b.shop];
-    insert(ctx.db, 'buyers', { id: buyerId, telegramId: null, name: b.name, contact: b.contact, createdAt: addDays(now, -100) });
-    insert(ctx.db, 'memberships', { buyerId, shopId, joinedAt: addDays(now, -100) });
-    const pm = real.find((e) => e.paymentMethodId)?.paymentMethodId ?? b.pm;
-    savePaymentMethod(ctx.db, buyerId, shopId, pm, addDays(now, -60));
-    const purchases = real.length
-      ? real.map((e) => ({
-          sku: e.sku ?? b.purchases[0][0],
-          qty: e.qty ?? 1,
-          at: e.intendedPaidAt ?? e.paidAt ?? addDays(now, -(e.daysAgo ?? 30)),
-          paymentId: e.paymentId ?? newId('pay'),
-        }))
-      : b.purchases.map(([sku, qty, daysAgo]) => ({ sku, qty, at: addDays(now, -daysAgo), paymentId: newId('pay_demo_') }));
-    for (const p of purchases.sort((x, y) => x.at.localeCompare(y.at))) {
-      const prod = bySku[p.sku];
-      if (!prod) continue;
-      recordPurchase(ctx, { shopId, buyerId, paymentId: p.paymentId, items: [{ productId: prod.id, qty: p.qty, price: prod.price }], paidAt: p.at, source: 'import' });
-      insert(ctx.db, 'payments_log', { id: p.paymentId, kind: 'payment', buyerId, shopId, orderId: null, amount: prod.price * p.qty, status: 'succeeded', paymentMethodId: pm, createdAt: p.at });
+export function matchProduct(title: string, catalog: ProductRow[]): ProductRow | undefined {
+  const words = norm(title);
+  const pack = packOf(title).replace('литр', 'л');
+  let best: ProductRow | undefined;
+  let score = 0;
+  for (const p of catalog) {
+    if (packOf(p.title) !== pack) continue;
+    const s = [...norm(p.title)].filter((w) => words.has(w)).length;
+    if (s > score) (best = p), (score = s);
+  }
+  return best;
+}
+
+function insertShop(ctx: Ctx, key: ShopKey, createdAt: string) {
+  const s = SHOPS[key];
+  const adminToken = newAdminToken();
+  const shop: ShopRow = {
+    id: newId(),
+    name: s.name,
+    category: s.category,
+    taxSystemCode: 1,
+    vatCode: 1,
+    mcpToken: encrypt(ctx.config.defaultMcpToken, ctx.config.appSecret),
+    inviteCode: s.inviteCode,
+    stockMode: s.stockMode,
+    ownerTelegramId: null,
+    adminTokenHash: hashToken(adminToken),
+    isDemo: true,
+    createdAt,
+  };
+  insert(ctx.db, 'shops', shop);
+  for (const [sku, title, normalizedKey, packSize, rubles, category, inStock = true] of s.products)
+    insert(ctx.db, 'products', { id: newId(), shopId: shop.id, sku, title, normalizedKey, packSize, price: rubles * 100, inStock, category, description: '', paymentSubject: 'commodity', vatCode: null });
+  return { shop, adminToken };
+}
+
+async function seedBuyers(ctx: Ctx, shopKey: ShopKey, shop: ShopRow, out: SeedOutput) {
+  const now = nowIso(ctx);
+  const catalog = ctx.db.all<{ id: string }>('SELECT id FROM products WHERE shop_id = ?', shop.id).map((r) => one<ProductRow>(ctx.db, 'SELECT * FROM products WHERE id = ?', r.id)!);
+  const bySku = new Map(catalog.map((p) => [p.sku, p]));
+  for (const b of BUYERS.filter((x) => x.shop === shopKey)) {
+    const real = out.buyers?.[b.key];
+    const buyerId = newId();
+    insert(ctx.db, 'buyers', { id: buyerId, telegramId: null, name: b.name, contact: { email: real?.contact?.email ?? b.email }, createdAt: addDays(now, -100) });
+    insert(ctx.db, 'memberships', { buyerId, shopId: shop.id, joinedAt: addDays(now, -100) });
+    const pm = real?.paymentMethodId ?? b.pm;
+    savePaymentMethod(ctx.db, buyerId, shop.id, pm);
+
+    const history = real?.payments?.filter((p) => p.status === 'succeeded').length
+      ? real.payments
+          .filter((p) => p.status === 'succeeded')
+          .map((p) => ({
+            at: new Date(`${p.intendedDate}T09:00:00Z`).toISOString(),
+            paymentId: p.paymentId,
+            items: p.items.flatMap((i) => {
+              const prod = matchProduct(i.title, catalog);
+              return prod ? [{ productId: prod.id, qty: i.qty, price: i.price }] : [];
+            }),
+          }))
+      : b.history.map(([daysAgo, lines]) => ({
+          at: addDays(now, -daysAgo),
+          paymentId: null as string | null,
+          items: lines.map(([sku, qty]) => ({ productId: bySku.get(sku)!.id, qty, price: bySku.get(sku)!.price })),
+        }));
+    for (const h of history.sort((x, y) => x.at.localeCompare(y.at))) {
+      if (!h.items.length) continue;
+      const p = recordPurchase(ctx, { shopId: shop.id, buyerId, paymentId: h.paymentId, items: h.items, paidAt: h.at, source: 'import' });
+      if (h.paymentId) logPayment(ctx.db, { id: h.paymentId, kind: 'initial', buyerId, shopId: shop.id, orderId: null, amount: p.total, status: 'succeeded', createdAt: h.at });
     }
     if (b.mandate) {
-      const first = purchases[0];
+      const prod = bySku.get(b.mandate.sku)!;
       const m: MandateRow = {
-        id: newId('m'),
-        shopId,
+        id: newId(),
+        shopId: shop.id,
         buyerId,
-        items: [{ productId: bySku[first.sku].id, qty: first.qty }],
+        productKey: prod.normalizedKey,
+        items: [{ productId: prod.id, qty: b.mandate.qty }],
         budgetPerOrder: b.mandate.budgetPerOrder,
         budgetPerMonth: b.mandate.budgetPerMonth,
         paymentMethodId: pm,
@@ -152,10 +177,26 @@ export async function seedDemo(ctx: Ctx, seedOutput: SeedOutputEntry[] = []) {
         createdAt: addDays(now, -15),
       };
       insert(ctx.db, 'mandates', m);
-    } else {
-      await maybeOffer(ctx, buyerId, shopId);
-    }
+    } else if (b.offer !== false) await maybeOffer(ctx, buyerId, shop.id);
   }
-  logEvent(ctx, 'system', 'demo.seeded', { shops: Object.keys(SHOPS).length, buyers: BUYERS.length, realPayments: seedOutput.length });
-  return true;
+  return !!out.buyers;
+}
+
+export async function seedDemo(ctx: Ctx, out: SeedOutput = {}, opts: { water?: boolean } = {}) {
+  if (one(ctx.db, `SELECT id FROM shops WHERE invite_code = 'hvost'`)) return false;
+  const { shop, adminToken } = insertShop(ctx, 'pets', addDays(nowIso(ctx), -90));
+  const real = await seedBuyers(ctx, 'pets', shop, out);
+  logEvent(ctx, 'system', 'demo.seeded', `Демо: «${shop.name}», история покупок ${real ? 'из реальных тестовых платежей ЮKassa' : 'смоделирована'}`, { real }, { shopId: shop.id });
+  if (opts.water) await connectSecondShop(ctx, out);
+  return { shop, adminToken };
+}
+
+/** Demo step 6: the water shop connects (token + price list) and its buyers' history comes along. */
+export async function connectSecondShop(ctx: Ctx, out: SeedOutput = {}) {
+  const existing = one<ShopRow>(ctx.db, `SELECT * FROM shops WHERE invite_code = 'rodnik'`);
+  if (existing) return existing;
+  const { shop } = insertShop(ctx, 'water', nowIso(ctx));
+  logEvent(ctx, 'shop', 'shop.connected', `Второй магазин «${shop.name}» подключён за 30 секунд: токен ЮKassa + прайс → витрина и ссылка-приглашение`, { category: shop.category, second: true }, { shopId: shop.id });
+  await seedBuyers(ctx, 'water', shop, out);
+  return shop;
 }

@@ -19,6 +19,8 @@ const MIGRATIONS: string[] = [
     invite_code TEXT NOT NULL UNIQUE,
     stock_mode TEXT NOT NULL DEFAULT 'auto',
     owner_telegram_id INTEGER,
+    admin_token_hash TEXT NOT NULL DEFAULT '',
+    is_demo INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
   );
   CREATE TABLE products (
@@ -32,6 +34,8 @@ const MIGRATIONS: string[] = [
     in_stock INTEGER NOT NULL DEFAULT 1,
     category TEXT NOT NULL DEFAULT '',
     description TEXT NOT NULL DEFAULT '',
+    payment_subject TEXT NOT NULL DEFAULT 'commodity',
+    vat_code INTEGER,
     UNIQUE (shop_id, sku)
   );
   CREATE TABLE buyers (
@@ -41,25 +45,19 @@ const MIGRATIONS: string[] = [
     contact TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL
   );
+  -- the saved payment method belongs to the shop account, so it lives on the membership
   CREATE TABLE memberships (
     buyer_id TEXT NOT NULL REFERENCES buyers(id),
     shop_id TEXT NOT NULL REFERENCES shops(id),
     joined_at TEXT NOT NULL,
-    PRIMARY KEY (buyer_id, shop_id)
-  );
-  CREATE TABLE payment_methods (
-    buyer_id TEXT NOT NULL,
-    shop_id TEXT NOT NULL,
-    payment_method_id TEXT NOT NULL,
-    title TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL,
+    payment_method_id TEXT,
     PRIMARY KEY (buyer_id, shop_id)
   );
   CREATE TABLE purchases (
     id TEXT PRIMARY KEY,
     shop_id TEXT NOT NULL,
     buyer_id TEXT NOT NULL,
-    payment_id TEXT NOT NULL,
+    payment_id TEXT,
     items TEXT NOT NULL,
     total INTEGER NOT NULL,
     paid_at TEXT NOT NULL,
@@ -70,6 +68,7 @@ const MIGRATIONS: string[] = [
     id TEXT PRIMARY KEY,
     shop_id TEXT NOT NULL,
     buyer_id TEXT NOT NULL,
+    product_key TEXT NOT NULL,
     items TEXT NOT NULL,
     budget_per_order INTEGER NOT NULL,
     budget_per_month INTEGER NOT NULL,
@@ -77,7 +76,7 @@ const MIGRATIONS: string[] = [
     status TEXT NOT NULL,
     auto_confirm INTEGER NOT NULL DEFAULT 0,
     next_order_at TEXT,
-    interval_days REAL,
+    interval_days REAL NOT NULL,
     explanation TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
   );
@@ -104,28 +103,32 @@ const MIGRATIONS: string[] = [
     invoice_id TEXT,
     refund_id TEXT,
     receipt_status TEXT,
-    confirmation_url TEXT,
+    charge_ref TEXT,
+    charge_started_at TEXT,
     reminded_at TEXT,
-    silences INTEGER NOT NULL DEFAULT 0,
-    stock_deadline TEXT,
+    stock_deadline_at TEXT,
+    missed_reminders INTEGER NOT NULL DEFAULT 0,
     charge_attempts INTEGER NOT NULL DEFAULT 0,
     next_attempt_at TEXT,
     fail_reason TEXT,
+    confirmation_url TEXT,
+    return_url TEXT,
     note TEXT,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    UNIQUE (mandate_id, scheduled_for)
   );
   CREATE INDEX orders_status ON orders (status);
-  -- MCP payments carry no metadata, so this is our only payment <-> buyer link.
-  CREATE TABLE payments_log (
+  -- MCP payments carry no metadata: this is our payment <-> buyer/order link.
+  CREATE TABLE payments (
     id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,
-    buyer_id TEXT NOT NULL,
+    kind TEXT NOT NULL, -- initial | repeat | invoice | refund
     shop_id TEXT NOT NULL,
+    buyer_id TEXT NOT NULL,
     order_id TEXT,
     amount INTEGER NOT NULL,
     status TEXT NOT NULL,
-    payment_method_id TEXT,
+    charge_ref TEXT,
     created_at TEXT NOT NULL
   );
   CREATE TABLE events (

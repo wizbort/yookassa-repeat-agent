@@ -1,246 +1,229 @@
 import { randomBytes } from 'node:crypto';
 import type { Buyer, BuyerContact, ShopCategory } from '@regulyar/core';
-import { logEvent, nowIso, publicShop, type Ctx } from './ctx.ts';
+import { forecastDemand } from '@regulyar/core';
+import { productKey } from '@regulyar/ai';
+import { validateToken } from '@regulyar/yookassa';
+import { buyerToken, hashToken, newAdminToken } from './auth.ts';
+import { logEvent, nowIso, yk, type Ctx } from './ctx.ts';
 import {
-  buyerById,
   buyerByTelegram,
   insert,
+  isMember,
   many,
   newId,
   one,
+  productById,
   productsOf,
   shopByInvite,
   shopById,
   update,
+  type EventRow,
   type MandateRow,
   type OrderRow,
   type ProductRow,
   type ShopRow,
 } from './db/repo.ts';
-import { encrypt, addDays, parseCsv } from './util.ts';
+import { HttpError } from './errors.ts';
+import { DAY, encrypt, parseCsv, rub } from './util.ts';
 
+export { HttpError };
 export const CATEGORIES: ShopCategory[] = ['pets', 'water', 'coffee', 'supplements', 'other'];
 
-export class HttpError extends Error {
-  status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
-}
+export const webJoinUrl = (ctx: Ctx, shop: ShopRow) => `${ctx.config.publicUrl}/s/${shop.inviteCode}`;
+export const inviteUrl = (ctx: Ctx, shop: ShopRow) =>
+  ctx.config.botUsername ? `https://t.me/${ctx.config.botUsername}?start=${shop.inviteCode}` : webJoinUrl(ctx, shop);
 
-export function shopLinks(ctx: Ctx, shop: ShopRow) {
-  return {
-    telegram: ctx.config.botUsername ? `https://t.me/${ctx.config.botUsername}?start=${shop.inviteCode}` : null,
-    web: `${ctx.config.publicUrl}/join/${shop.inviteCode}`,
-    storefront: `${ctx.config.publicUrl}/shop/${shop.id}`,
-  };
-}
+/** Shop as the API returns it: no token, no admin hash. */
+export const shopPublic = (ctx: Ctx, s: ShopRow) => ({
+  id: s.id,
+  name: s.name,
+  category: s.category,
+  taxSystemCode: s.taxSystemCode,
+  vatCode: s.vatCode,
+  inviteCode: s.inviteCode,
+  stockMode: s.stockMode,
+  createdAt: s.createdAt,
+  inviteUrl: inviteUrl(ctx, s),
+  webUrl: webJoinUrl(ctx, s),
+});
 
-export async function importCatalog(ctx: Ctx, shopId: string, input: { csv?: string; rows?: Record<string, string>[] }) {
-  const rows = input.rows ?? (input.csv ? parseCsv(input.csv) : []);
-  if (!rows.length) throw new HttpError(400, 'Пустой прайс: нужен CSV с заголовком (название;цена;…)');
-  const { result, source } = await ctx.ports.ai.cleanCatalog(rows);
+export const hasContact = (b: Buyer) => !!((b.contact as { email?: string }).email || (b.contact as { phone?: string }).phone);
+
+export type RawRow = Record<string, string | number | null | undefined>;
+
+export async function importCatalog(ctx: Ctx, shop: ShopRow, input: { csv?: string; rows?: RawRow[] }) {
+  const raw = input.rows ?? (input.csv ? parseCsv(input.csv) : []);
+  const rows = raw.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v === null || v === undefined ? '' : String(v)])));
+  if (!rows.length) throw new HttpError(400, 'Пустой прайс: нужна таблица с заголовком (название, цена, …)');
+  const { result, source } = await ctx.ports.ai.cleanCatalog(rows, { defaultVatCode: shop.vatCode });
   ctx.db.tx(() => {
-    for (const p of result) {
-      const existing = one<ProductRow>(ctx.db, 'SELECT * FROM products WHERE shop_id = ? AND sku = ?', shopId, p.sku);
-      if (existing) update(ctx.db, 'products', existing.id, { ...p });
-      else insert(ctx.db, 'products', { id: newId('p'), shopId, ...p });
+    for (const p of result.products) {
+      const row = {
+        sku: p.sku,
+        title: p.title,
+        normalizedKey: productKey(p.title),
+        packSize: p.packSize,
+        price: p.price,
+        category: p.category,
+        description: p.description,
+        paymentSubject: p.paymentSubject,
+        vatCode: p.vatCode,
+      };
+      const existing = one<ProductRow>(ctx.db, 'SELECT * FROM products WHERE shop_id = ? AND sku = ?', shop.id, p.sku);
+      if (existing) update(ctx.db, 'products', existing.id, row);
+      else insert(ctx.db, 'products', { id: newId(), shopId: shop.id, inStock: true, ...row });
     }
   });
-  logEvent(ctx, 'agent', 'catalog.cleaned', { rows: rows.length, products: result.length, source }, { shopId });
-  return productsOf(ctx.db, shopId);
+  logEvent(ctx, 'agent', 'catalog.cleaned', `ИИ разобрал прайс: ${result.products.length} товаров из ${rows.length} строк`, { products: result.products.length, source }, { shopId: shop.id });
+  const warnings = result.warnings.map((message) => ({ row: Number(/\d+/.exec(message)?.[0] ?? 0), message }));
+  return { products: productsOf(ctx.db, shop.id), warnings };
 }
 
 export async function createShop(
   ctx: Ctx,
-  input: {
-    name: string;
-    category: ShopCategory;
-    token?: string;
-    stockMode?: 'auto' | 'manual';
-    ownerTelegramId?: number | null;
-    taxSystemCode?: number;
-    vatCode?: number;
-    csv?: string;
-    rows?: Record<string, string>[];
-  },
+  input: { name: string; category: ShopCategory; token?: string; stockMode?: 'auto' | 'manual'; ownerTelegramId?: number | null; csv?: string; rows?: RawRow[]; isDemo?: boolean; inviteCode?: string },
 ) {
-  if (!input.name?.trim()) throw new HttpError(400, 'Нужно название магазина');
-  if (!CATEGORIES.includes(input.category)) throw new HttpError(400, `category: одно из ${CATEGORIES.join(', ')}`);
+  const name = input.name?.trim();
+  if (!name) throw new HttpError(400, 'Нужно название магазина');
+  if (!CATEGORIES.includes(input.category)) throw new HttpError(400, `Категория: одна из ${CATEGORIES.join(', ')}`);
+  const token = input.token?.trim() ?? '';
+  if (token && ctx.ports.isLive(token)) {
+    try {
+      await validateToken(ctx.ports.yookassa(token));
+    } catch {
+      throw new HttpError(400, 'Токен ЮKassa не подошёл: проверьте его в личном кабинете');
+    }
+  }
+  const adminToken = newAdminToken();
   const shop: ShopRow = {
-    id: newId('s'),
-    name: input.name.trim(),
+    id: newId(),
+    name: name.slice(0, 80),
     category: input.category,
-    taxSystemCode: input.taxSystemCode ?? 1,
-    vatCode: input.vatCode ?? 1,
-    mcpToken: encrypt(input.token?.trim() ?? '', ctx.config.appSecret),
-    inviteCode: randomBytes(5).toString('base64url'),
+    taxSystemCode: 1,
+    vatCode: 1,
+    mcpToken: encrypt(token, ctx.config.appSecret),
+    inviteCode: input.inviteCode ?? randomBytes(6).toString('base64url'),
     stockMode: input.stockMode ?? 'auto',
     ownerTelegramId: input.ownerTelegramId ?? null,
+    adminTokenHash: hashToken(adminToken),
+    isDemo: !!input.isDemo,
     createdAt: nowIso(ctx),
   };
   insert(ctx.db, 'shops', shop);
-  logEvent(ctx, 'shop', 'shop.connected', { name: shop.name, category: shop.category, stockMode: shop.stockMode }, { shopId: shop.id });
-  const products = input.csv || input.rows ? await importCatalog(ctx, shop.id, input) : [];
-  return { shop: publicShop(shop), products, links: shopLinks(ctx, shop) };
+  logEvent(ctx, 'shop', 'shop.connected', `Магазин «${shop.name}» подключён: токен ЮKassa${token ? ' проверен и зашифрован' : ' — демо'}, ${shop.stockMode === 'auto' ? 'наличие из МойСклада' : 'наличие подтверждает магазин'}`, { category: shop.category, stockMode: shop.stockMode }, { shopId: shop.id });
+  const catalog = input.csv || input.rows?.length ? await importCatalog(ctx, shop, input) : undefined;
+  return { shop: shopPublic(ctx, shop), inviteUrl: inviteUrl(ctx, shop), adminToken, catalog };
 }
 
-export function findOrCreateBuyer(
-  ctx: Ctx,
-  b: { buyerId?: string; telegramId?: number | null; name?: string; contact?: BuyerContact },
-): Buyer {
-  let buyer = b.buyerId ? buyerById(ctx.db, b.buyerId) : b.telegramId ? buyerByTelegram(ctx.db, b.telegramId) : undefined;
-  if (b.buyerId && !buyer) throw new HttpError(404, 'Покупатель не найден');
-  if (!buyer) {
-    buyer = {
-      id: newId('b'),
-      telegramId: b.telegramId ?? null,
-      name: b.name?.trim() || 'Покупатель',
-      contact: cleanContact(b.contact ?? {}),
-      createdAt: nowIso(ctx),
-    };
-    insert(ctx.db, 'buyers', buyer);
-  } else if (b.contact && (b.contact.email || b.contact.phone)) {
-    buyer = setContact(ctx, buyer.id, b.contact);
-  }
-  return buyer;
-}
-
-export function cleanContact(c: BuyerContact): BuyerContact {
-  const out: BuyerContact = {};
-  const email = c.email?.trim();
-  const phone = c.phone?.replace(/[^\d+]/g, '');
+export function cleanContact(c: { email?: unknown; phone?: unknown } | undefined): BuyerContact | null {
+  const email = typeof c?.email === 'string' ? c.email.trim() : '';
+  const phone = typeof c?.phone === 'string' ? c.phone.replace(/[^\d+]/g, '') : '';
   if (email) {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Некорректный email');
-    out.email = email;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) throw new HttpError(400, 'Некорректный email');
+    return { email };
   }
   if (phone) {
     if (!/^\+?\d{10,15}$/.test(phone)) throw new HttpError(400, 'Некорректный телефон');
-    out.phone = phone.startsWith('+') ? phone : `+${phone.startsWith('8') ? '7' + phone.slice(1) : phone}`;
+    const digits = phone.replace('+', '');
+    return { phone: digits.length === 11 && digits.startsWith('8') ? '7' + digits.slice(1) : digits };
   }
-  return out;
+  return null;
 }
 
-export function setContact(ctx: Ctx, buyerId: string, contact: BuyerContact): Buyer {
-  const c = cleanContact(contact);
-  if (!c.email && !c.phone) throw new HttpError(400, 'Нужен email или телефон для чека');
-  update(ctx.db, 'buyers', buyerId, { contact: c });
-  logEvent(ctx, 'buyer', 'buyer.contact', { has: Object.keys(c) }, { buyerId });
-  return buyerById(ctx.db, buyerId)!;
+export function setContact(ctx: Ctx, buyerId: string, input: { email?: unknown; phone?: unknown }): Buyer {
+  const contact = cleanContact(input);
+  if (!contact) throw new HttpError(400, 'Нужен email или телефон для чека');
+  update(ctx.db, 'buyers', buyerId, { contact });
+  logEvent(ctx, 'buyer', 'buyer.contact', 'Покупатель указал контакт для чеков 54-ФЗ', {}, { buyerId });
+  return one<Buyer>(ctx.db, 'SELECT * FROM buyers WHERE id = ?', buyerId)!;
 }
 
-export function joinShop(
-  ctx: Ctx,
-  inviteCode: string,
-  b: { buyerId?: string; telegramId?: number | null; name?: string; contact?: BuyerContact },
-) {
-  const shop = shopByInvite(ctx.db, inviteCode);
+export function joinShop(ctx: Ctx, code: string, b: { buyer?: Buyer; telegramId?: number | null; name?: string; contact?: { email?: unknown; phone?: unknown } }) {
+  const shop = shopByInvite(ctx.db, code);
   if (!shop) throw new HttpError(404, 'Приглашение не найдено');
-  const buyer = findOrCreateBuyer(ctx, b);
-  const res = ctx.db.run(
-    'INSERT OR IGNORE INTO memberships (buyer_id, shop_id, joined_at) VALUES (?, ?, ?)',
-    buyer.id,
-    shop.id,
-    nowIso(ctx),
-  );
-  if (res.changes) logEvent(ctx, 'buyer', 'buyer.joined', { shop: shop.name, name: buyer.name }, { shopId: shop.id, buyerId: buyer.id });
-  return { buyer, shop: publicShop(shop), links: shopLinks(ctx, shop) };
+  let buyer = b.buyer ?? (b.telegramId ? buyerByTelegram(ctx.db, b.telegramId) : undefined);
+  const contact = cleanContact(b.contact);
+  if (!buyer) {
+    buyer = { id: newId(), telegramId: b.telegramId ?? null, name: String(b.name ?? '').trim().slice(0, 60) || 'Покупатель', contact: (contact ?? {}) as BuyerContact, createdAt: nowIso(ctx) };
+    insert(ctx.db, 'buyers', buyer);
+  } else if (contact) buyer = setContact(ctx, buyer.id, contact);
+  if (!isMember(ctx.db, buyer.id, shop.id)) {
+    insert(ctx.db, 'memberships', { buyerId: buyer.id, shopId: shop.id, joinedAt: nowIso(ctx) });
+    logEvent(ctx, 'buyer', 'buyer.joined', `${buyer.name} подключился к «${shop.name}» по ссылке-приглашению`, {}, { shopId: shop.id, buyerId: buyer.id });
+  }
+  return { buyer, shop: shopPublic(ctx, shop), token: buyerToken(buyer.id, ctx.config.appSecret, ctx.clock.now()) };
 }
 
 export function buyerShops(ctx: Ctx, buyerId: string) {
-  return many<ShopRow>(
-    ctx.db,
-    'SELECT s.* FROM shops s JOIN memberships m ON m.shop_id = s.id WHERE m.buyer_id = ? ORDER BY m.joined_at',
-    buyerId,
-  ).map((s) => ({ ...publicShop(s), links: shopLinks(ctx, s) }));
+  return many<ShopRow>(ctx.db, 'SELECT s.* FROM shops s JOIN memberships m ON m.shop_id = s.id WHERE m.buyer_id = ? ORDER BY m.joined_at', buyerId).map((s) => shopPublic(ctx, s));
 }
 
 export function requireMember(ctx: Ctx, buyerId: string, shopId: string) {
-  const m = ctx.db.get('SELECT 1 FROM memberships WHERE buyer_id = ? AND shop_id = ?', buyerId, shopId);
-  if (!m) throw new HttpError(403, 'Покупатель не подключён к этому магазину');
+  if (!isMember(ctx.db, buyerId, shopId)) throw new HttpError(403, 'Вы не подключены к этому магазину');
+}
+
+const UNIT = { kg: 'кг', l: 'л', pcs: 'шт' } as const;
+
+export function orderView(ctx: Ctx, o: OrderRow & { buyerName?: string }) {
+  return {
+    ...o,
+    buyerName: o.buyerName ?? one<{ name: string }>(ctx.db, 'SELECT name FROM buyers WHERE id = ?', o.buyerId)?.name ?? '',
+    itemsText: o.items.map((i) => `${productById(ctx.db, i.productId)?.title ?? 'Товар'} × ${i.qty}`).join(', '),
+  };
 }
 
 export function dashboard(ctx: Ctx, shopId: string) {
   const shop = shopById(ctx.db, shopId);
   if (!shop) throw new HttpError(404, 'Магазин не найден');
-  const now = nowIso(ctx);
-  const products = new Map(productsOf(ctx.db, shopId).map((p) => [p.id, p]));
+  const now = ctx.clock.now();
+  const products = productsOf(ctx.db, shopId);
+  const title = new Map(products.map((p) => [p.id, p.title]));
   const mandates = many<MandateRow & { buyerName: string }>(
     ctx.db,
-    `SELECT m.*, b.name AS buyer_name FROM mandates m JOIN buyers b ON b.id = m.buyer_id
-     WHERE m.shop_id = ? AND m.status IN ('active','paused','proposed') ORDER BY m.next_order_at`,
+    `SELECT m.*, b.name AS buyer_name FROM mandates m JOIN buyers b ON b.id = m.buyer_id WHERE m.shop_id = ? AND m.status != 'cancelled' ORDER BY m.next_order_at`,
     shopId,
   );
-  const upcoming = many<OrderRow & { buyerName: string }>(
+  const orders = many<OrderRow & { buyerName: string }>(
     ctx.db,
     `SELECT o.*, b.name AS buyer_name FROM orders o JOIN buyers b ON b.id = o.buyer_id
-     WHERE o.shop_id = ? AND o.status IN ('scheduled','reminded','confirmed','stock_confirmed','invoiced','paid','delivering')
+     WHERE o.shop_id = ? AND o.status IN ('scheduled','reminded','confirmed','stock_confirmed','charging','failed','invoiced','paid','delivering')
      ORDER BY o.scheduled_for`,
     shopId,
   );
-
-  // Forecast: open orders + projected mandate cycles within 30 days.
-  const lines: { productId: string; title: string; qty: number; price: number; at: string }[] = [];
-  const line = (productId: string, qty: number, at: string, price?: number) => {
-    const p = products.get(productId);
-    if (p) lines.push({ productId, title: p.title, qty, price: price ?? p.price, at });
-  };
-  const openByMandate = new Set<string>();
-  for (const o of upcoming) {
-    if (o.mandateId) openByMandate.add(o.mandateId);
-    if (['paid', 'delivering'].includes(o.status)) continue;
-    for (const i of o.items) line(i.productId, i.qty, o.scheduledFor, i.price);
+  const forecast = forecastDemand(mandates, [], products, now, 30);
+  const days = Array.from({ length: 30 }, (_, i) => ({ date: new Date(now.getTime() + i * DAY).toISOString().slice(0, 10), revenue: 0, orders: 0 }));
+  for (const o of forecast.orders) {
+    const d = days.find((x) => x.date === o.date.slice(0, 10));
+    if (d) (d.revenue += o.total), d.orders++;
   }
-  const horizon = addDays(now, 30);
-  for (const m of mandates) {
-    if (m.status !== 'active' || !m.nextOrderAt || !m.intervalDays) continue;
-    let at = openByMandate.has(m.id) ? addDays(m.nextOrderAt, m.intervalDays) : m.nextOrderAt;
-    for (; at <= horizon; at = addDays(at, m.intervalDays)) for (const i of m.items) line(i.productId, i.qty, at);
-  }
-  const forecast = ctx.ports.core.forecastDemand({ lines, from: now, days: 30 });
-
-  const lost = ctx.db.get<{ n: number; sum: number }>(
-    `SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS sum FROM orders
-     WHERE shop_id = ? AND status = 'cancelled' AND note = 'stock_timeout'`,
+  const lost = ctx.db.get<{ n: number; sum: number }>(`SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS sum FROM orders WHERE shop_id = ? AND note = 'stock_timeout'`, shopId)!;
+  const events = many<EventRow>(
+    ctx.db,
+    `SELECT * FROM events WHERE shop_id = ? AND json_extract(payload, '$.title') IS NOT NULL ORDER BY at DESC, rowid DESC LIMIT 30`,
     shopId,
-  )!;
-  const paid30 = ctx.db.get<{ sum: number }>(
-    `SELECT COALESCE(SUM(total),0) AS sum FROM purchases WHERE shop_id = ? AND source = 'mandate' AND paid_at >= ?`,
-    shopId,
-    addDays(now, -30),
-  )!;
-  const buyers = ctx.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM memberships WHERE shop_id = ?', shopId)!;
+  ).map(({ shopId: _s, buyerId: _b, orderId: _o, ...e }) => e);
 
   return {
-    shop: { ...publicShop(shop), links: shopLinks(ctx, shop) },
-    totals: {
-      buyers: buyers.n,
-      activeMandates: mandates.filter((m) => m.status === 'active').length,
-      forecastRevenue30d: forecast.revenue,
-      mandateRevenueLast30d: paid30.sum,
-    },
-    regularBuyers: mandates.map((m) => ({
-      mandateId: m.id,
-      buyerId: m.buyerId,
-      buyerName: m.buyerName,
-      status: m.status,
-      items: m.items.map((i) => ({ ...i, title: products.get(i.productId)?.title ?? i.productId })),
-      intervalDays: m.intervalDays,
-      nextOrderAt: m.nextOrderAt,
-      budgetPerOrder: m.budgetPerOrder,
-    })),
-    upcomingOrders: upcoming.map((o) => ({
-      id: o.id,
-      buyerName: o.buyerName,
-      status: o.status,
-      scheduledFor: o.scheduledFor,
-      total: o.total,
-      items: o.items.map((i) => ({ ...i, title: products.get(i.productId)?.title ?? i.productId })),
-      stockDeadline: o.stockDeadline,
-    })),
-    forecast,
-    // Upsell for shops without inventory sync (concept 2.4 §14)
-    lostByStockTimeout: { orders: lost.n, revenue: lost.sum },
+    shop: shopPublic(ctx, shop),
+    regularBuyers: mandates.map((m) => {
+      const perOrder = m.items.reduce((s, i) => s + (products.find((p) => p.id === i.productId)?.price ?? 0) * i.qty, 0);
+      return {
+        buyerId: m.buyerId,
+        name: m.buyerName,
+        products: m.items.map((i) => title.get(i.productId) ?? '').join(', '),
+        intervalDays: m.intervalDays,
+        nextOrderAt: m.nextOrderAt,
+        mandateStatus: m.status,
+        monthlyRevenue: m.status === 'active' ? Math.round((perOrder * 30) / Math.max(1, m.intervalDays)) : 0,
+      };
+    }),
+    upcomingOrders: orders.map((o) => orderView(ctx, o)),
+    forecast: days.map((d) => ({ ...d, date: `${d.date}T00:00:00.000Z` })),
+    forecastRevenue: forecast.revenue,
+    forecastDemand: forecast.byProduct.map((p) => ({ title: p.title, qty: Math.round(p.units * 10) / 10, unit: UNIT[p.unit], packs: p.qty, revenue: p.revenue })),
+    pendingStock: orders.filter((o) => o.status === 'confirmed' && o.stockDeadlineAt).map((o) => orderView(ctx, o)),
+    events,
+    // upsell for shops without inventory sync (concept 2.4 §14)
+    lostByStockTimeout: { orders: lost.n, revenue: lost.sum, text: lost.n ? `${lost.n} заказ(ов) на ${rub(lost.sum)} отменены: наличие не подтвердили вовремя. С МойСкладом — автоматически.` : '' },
   };
 }
