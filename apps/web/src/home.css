@@ -1,4 +1,4 @@
-.home { max-width: 1120px; margin: 0 auto; padding: 22px 24px 40px; min-height: 100dvh; display: flex; flex-direction: column; }
+.home { max-width: 1120px; margin: 0 auto; padding: 24px 24px 40px; min-height: 100dvh; display: flex; flex-direction: column; }
 .home-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .home-top nav { display: flex; gap: 20px; font-size: 14px; font-weight: 600; }
 .home-top nav a { color: var(--text); }
@@ -7,14 +7,14 @@
 .home-hero h1 { font-size: 52px; line-height: 1.05; letter-spacing: -0.035em; font-weight: 700; max-width: 14ch; }
 .home-lead { font-size: 18px; line-height: 1.5; color: var(--muted); margin: 20px 0 28px; max-width: 46ch; }
 
-.home-chat { margin: 0; display: flex; flex-direction: column; gap: 8px; padding: 18px; background: var(--chat-bg); border-radius: 22px; }
+.home-chat { margin: 0; display: flex; flex-direction: column; gap: 8px; padding: 20px; background: var(--chat-bg); border-radius: 20px; }
 .home-chat .bot-msg { max-width: 100%; }
 .home-chat .bubble { font-size: 15px; }
 .home-chat .kbd button { cursor: default; }
-.home-chat figcaption { margin-top: 6px; }
+.home-chat figcaption { margin-top: 8px; }
 
 .home-values { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; padding: 28px 0; border-top: 1px solid var(--line); }
-.home-num { margin-bottom: 6px; }
+.home-num { margin-bottom: 8px; }
 .home-num b { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; color: var(--link); }
 .home-num span { font-weight: 700; }
 .home-foot { margin-top: auto; padding-top: 24px; }
