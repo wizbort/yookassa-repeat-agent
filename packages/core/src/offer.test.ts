@@ -28,6 +28,7 @@ describe('buildOffer', () => {
     expect(offer.budgetPerOrder).toBe(300_000);
     expect(offer.budgetPerMonth).toBe(600_000); // up to 2 deliveries fit in a 31-day month
     expect(offer.items).toEqual([{ productId: litter.id, qty: 2 }]);
+    expect(offer.productKey).toBe('litter');
     expect(offer.explanation).toContain('Наполнитель комкующийся 5 кг уходит примерно за 3 недели');
     expect(offer.explanation).toContain('до 3 000 ₽ за заказ и 6 000 ₽ в месяц');
     expect(offer.explanation).toContain('«Подтверждаю»');

@@ -33,6 +33,7 @@ describe('applyReminderAction', () => {
     const r = applyReminderAction(order(), mandate(), estimate(0.25), 'postpone', now, { postponeDays: 5 });
     expect(r.estimate.unitsPerDay).toBeCloseTo(0.25 * RATE_FACTORS.postpone);
     expect(r.order.status).toBe('scheduled');
+    expect(r.order.remindedAt).toBeNull();
     expect(r.order.scheduledFor).toBe(day(25).toISOString());
     expect(r.mandate.nextOrderAt).toBe(day(25).toISOString());
   });

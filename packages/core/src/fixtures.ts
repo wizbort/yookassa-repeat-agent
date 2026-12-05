@@ -26,12 +26,12 @@ export function purchase(at: Date, items: [Product, number][], extra: Partial<Pu
 }
 
 export function estimate(unitsPerDay: number, productKey = 'litter'): ConsumptionEstimate {
-  return { buyerId: 'buyer', productKey, unitsPerDay, confidence: 0.8, basedOn: 3, updatedAt: T0.toISOString() };
+  return { buyerId: 'buyer', shopId: 'shop', productKey, unitsPerDay, confidence: 0.8, basedOn: 3, updatedAt: T0.toISOString() };
 }
 
 export function mandate(extra: Partial<Mandate> = {}): Mandate {
   return {
-    id: 'm1', shopId: 'shop', buyerId: 'buyer', items: [{ productId: litter.id, qty: 2 }],
+    id: 'm1', shopId: 'shop', buyerId: 'buyer', productKey: 'litter', items: [{ productId: litter.id, qty: 2 }],
     budgetPerOrder: 300_000, budgetPerMonth: 600_000, paymentMethodId: 'pm_1', status: 'active',
     autoConfirm: false, nextOrderAt: day(20).toISOString(), createdAt: T0.toISOString(), intervalDays: 21, ...extra,
   };
@@ -41,6 +41,7 @@ export function order(extra: Partial<Order> = {}): Order {
   return {
     id: 'o1', mandateId: 'm1', shopId: 'shop', buyerId: 'buyer',
     items: [{ productId: litter.id, qty: 2, price: litter.price }], total: 2 * litter.price,
-    status: 'reminded', scheduledFor: day(20).toISOString(), paymentId: null, invoiceId: null, refundId: null, receiptStatus: null, ...extra,
+    status: 'reminded', scheduledFor: day(20).toISOString(), paymentId: null, invoiceId: null, refundId: null, receiptStatus: null,
+    chargeRef: null, chargeStartedAt: null, remindedAt: day(17).toISOString(), stockDeadlineAt: null, ...extra,
   };
 }

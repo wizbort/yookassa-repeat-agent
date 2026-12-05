@@ -1,48 +1,62 @@
-import type { ChargeDecision, Kopecks, Mandate, Order, OrderStatus, Purchase } from './types.js';
+import type { ChargeDecision, IsoDate, Kopecks, Mandate, Order, OrderStatus } from './types.js';
 
-/** Statuses from which money may still be taken; 'failed' is the single retry. */
-const CHARGEABLE: ReadonlySet<OrderStatus> = new Set(['scheduled', 'reminded', 'confirmed', 'stock_confirmed', 'failed']);
-const CONFIRMED: ReadonlySet<OrderStatus> = new Set(['confirmed', 'stock_confirmed', 'failed']);
+/** Statuses that may still lead to money; 'failed' is the retry. 'charging' is excluded: a charge is in flight. */
+const OPEN: ReadonlySet<OrderStatus> = new Set(['scheduled', 'reminded', 'confirmed', 'stock_confirmed', 'failed']);
+const UNANSWERED: ReadonlySet<OrderStatus> = new Set(['scheduled', 'reminded']);
+/** Saved-method charge and invoice both start only after stock is confirmed. */
+const READY: ReadonlySet<OrderStatus> = new Set(['stock_confirmed', 'failed']);
 
 /**
- * Charge the saved method only when the buyer confirmed (or opted into autoConfirm), the order
- * holds only mandate items and fits both budgets (equality fits). Otherwise an invoice link or a hold.
- * Throws on a mismatched, already processed or inconsistent order: money paths fail loudly.
+ * Charge the saved method only when the buyer confirmed (or opted into autoConfirm), the shop confirmed
+ * stock, the order holds only mandate items and fits both budgets (equality fits). Otherwise an invoice
+ * link or a hold. Throws on a mismatched, in-flight, already processed or inconsistent order: money
+ * paths fail loudly. `now` is part of the pinned signature; the decision does not depend on it yet.
  */
-export function decideCharge(order: Order, mandate: Mandate, monthToDateSpent: Kopecks): ChargeDecision {
+export function decideCharge(order: Order, mandate: Mandate, monthToDate: Kopecks, _now: Date): ChargeDecision {
   if (order.mandateId !== mandate.id) throw new Error(`Order ${order.id} does not belong to mandate ${mandate.id}`);
-  if (!CHARGEABLE.has(order.status)) throw new Error(`Order ${order.id} is '${order.status}', nothing to charge`);
-  const sum = order.items.reduce((s, i) => s + i.price * i.qty, 0);
-  if (!Number.isInteger(order.total) || order.total <= 0 || order.total !== sum) {
-    throw new Error(`Order ${order.id} total ${order.total} does not match its items (${sum})`);
+  if (!OPEN.has(order.status)) throw new Error(`Order ${order.id} is '${order.status}', nothing to charge`);
+  if (order.items.some((i) => !Number.isInteger(i.qty) || i.qty < 1 || !Number.isInteger(i.price) || i.price < 0)) {
+    throw new Error(`Order ${order.id} has an item with invalid qty or price`);
   }
+  const sum = order.items.reduce((s, i) => s + i.price * i.qty, 0);
+  if (order.total <= 0 || order.total !== sum) throw new Error(`Order ${order.id} total ${order.total} does not match its items (${sum})`);
   const total = order.total;
 
   if (mandate.status !== 'active') return { kind: 'hold', total, reason: 'mandate_inactive' };
-  if (!CONFIRMED.has(order.status) && !mandate.autoConfirm) return { kind: 'hold', total, reason: 'not_confirmed' };
+  if (UNANSWERED.has(order.status) && !mandate.autoConfirm) return { kind: 'hold', total, reason: 'not_confirmed' };
+  if (!READY.has(order.status)) return { kind: 'hold', total, reason: 'awaiting_stock' };
   if (!mandate.paymentMethodId) return { kind: 'invoice', total, reason: 'no_saved_method' };
   const allowed = new Set(mandate.items.map((i) => i.productId));
   if (order.items.some((i) => !allowed.has(i.productId))) return { kind: 'invoice', total, reason: 'new_item' };
   if (total > mandate.budgetPerOrder) return { kind: 'invoice', total, reason: 'over_order_budget' };
-  if (monthToDateSpent + total > mandate.budgetPerMonth) return { kind: 'invoice', total, reason: 'over_month_budget' };
+  if (monthToDate + total > mandate.budgetPerMonth) return { kind: 'invoice', total, reason: 'over_month_budget' };
   return { kind: 'charge_saved_method', total };
 }
 
-/** UTC+3: budget months follow Moscow calendar months. */
+/** Europe/Moscow is UTC+3 all year (no DST since 2014). */
 const MSK_OFFSET_MS = 3 * 3_600_000;
 const mskMonth = (d: Date): number => {
   const m = new Date(d.getTime() + MSK_OFFSET_MS);
   return m.getUTCFullYear() * 12 + m.getUTCMonth();
 };
 
-/** Sum of mandate charges for this buyer and shop in the current Moscow calendar month, up to `now`. */
-export function monthToDateSpent(purchases: Purchase[], mandate: Pick<Mandate, 'buyerId' | 'shopId'>, now: Date): Kopecks {
+export interface MoneyEntry {
+  kind: 'paid' | 'refund';
+  /** Positive kopecks for both kinds. */
+  amount: Kopecks;
+  at: IsoDate;
+}
+
+/**
+ * Month-to-date for the budget: paid orders − refunds in the current Moscow calendar month, up to `now`.
+ * Pass the entries of one mandate (or whatever the budget covers); filtering is the caller's.
+ */
+export function monthToDateSpent(entries: MoneyEntry[], now: Date): Kopecks {
   const month = mskMonth(now);
-  return purchases
-    .filter((p) => p.source === 'mandate' && p.buyerId === mandate.buyerId && p.shopId === mandate.shopId)
-    .filter((p) => {
-      const at = new Date(p.paidAt);
+  return entries
+    .filter((e) => {
+      const at = new Date(e.at);
       return at <= now && mskMonth(at) === month;
     })
-    .reduce((s, p) => s + p.total, 0);
+    .reduce((s, e) => s + (e.kind === 'refund' ? -e.amount : e.amount), 0);
 }

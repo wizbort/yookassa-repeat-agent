@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { forecastDemand } from './forecast.js';
-import { day, estimate, food, litter, mandate, products, T0 } from './fixtures.js';
+import { day, food, litter, mandate, products, T0 } from './fixtures.js';
 
 describe('forecastDemand', () => {
   it('repeats each active mandate every interval within the horizon', () => {
@@ -23,10 +23,11 @@ describe('forecastDemand', () => {
     expect(f.revenue).toBe(284_000 + 90_000);
   });
 
-  it('derives the interval from estimates when the mandate has none; overdue orders count now', () => {
-    const m = mandate({ nextOrderAt: day(-3).toISOString(), intervalDays: undefined });
-    const f = forecastDemand([m], [estimate(0.5)], products, T0, 30); // 10 kg / 0.5 = 20 days
-    expect(f.orders.map((o) => o.date)).toEqual([T0, day(20)].map((d) => d.toISOString()));
+  it('overdue orders count now; no next date → one interval from now', () => {
+    const overdue = forecastDemand([mandate({ nextOrderAt: day(-3).toISOString(), intervalDays: 20 })], [], products, T0, 30);
+    expect(overdue.orders.map((o) => o.date)).toEqual([T0, day(20)].map((d) => d.toISOString()));
+    const unset = forecastDemand([mandate({ nextOrderAt: null, intervalDays: 20 })], [], products, T0, 30);
+    expect(unset.orders.map((o) => o.date)).toEqual([day(20).toISOString()]);
   });
 
   it('uses current prices', () => {

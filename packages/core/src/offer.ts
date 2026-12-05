@@ -3,12 +3,14 @@ import type { ConsumptionEstimate, Kopecks, Product, Purchase } from './types.js
 
 const RUB = 100;
 
-/** True once the buyer has restocked this product key on at least two separate occasions. */
+/** True once a buyer has restocked this product key in one shop on at least two separate occasions. */
 export function shouldOfferMandate(purchases: Purchase[], productKey: string, products: Product[]): boolean {
   return [...groupFills(purchases, products).values()].some((g) => g.productKey === productKey && g.fills.length >= 2);
 }
 
 export interface MandateOffer {
+  /** Goes to Mandate.productKey (one mandate per key). */
+  productKey: string;
   items: { productId: string; qty: number }[];
   intervalDays: number;
   budgetPerOrder: Kopecks;
@@ -47,7 +49,7 @@ export function buildOffer(
     `Бюджет: до ${formatRub(budgetPerOrder)} за заказ и ${formatRub(budgetPerMonth)} в месяц. ` +
     `Списываем только после вашего «Подтверждаю».`;
 
-  return { items: items.map(({ productId, qty }) => ({ productId, qty })), intervalDays, budgetPerOrder, budgetPerMonth, explanation };
+  return { productKey: estimate.productKey, items: items.map(({ productId, qty }) => ({ productId, qty })), intervalDays, budgetPerOrder, budgetPerMonth, explanation };
 }
 
 function orderStep(total: Kopecks): Kopecks {

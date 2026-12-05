@@ -1,14 +1,16 @@
 import type { Order, OrderEvent, OrderStatus } from './types.js';
 
-// Happy path: scheduled → reminded → confirmed → stock_confirmed → paid → delivering → delivered.
-// Over budget: stock_confirmed → invoiced → paid. Failed charge: → failed → paid (retry) | invoiced (other card).
+// Happy path: scheduled → reminded → confirmed → stock_confirmed → charging → paid → delivering → delivered.
+// A saved-method charge always goes through 'charging' (claimed before create_payment) and ends paid | failed.
+// Over budget: stock_confirmed → invoiced → paid (buyer pays the link). Failed: → charging (retry) | invoiced (other card).
 const TRANSITIONS: Record<OrderStatus, Partial<Record<OrderEvent, OrderStatus>>> = {
   scheduled: { remind: 'reminded', confirm: 'confirmed', reschedule: 'scheduled', skip: 'skipped', cancel: 'cancelled' },
   reminded: { confirm: 'confirmed', reschedule: 'scheduled', skip: 'skipped', cancel: 'cancelled' },
   confirmed: { stock_confirm: 'stock_confirmed', cancel: 'cancelled' },
-  stock_confirmed: { pay: 'paid', invoice: 'invoiced', fail: 'failed', cancel: 'cancelled' },
+  stock_confirmed: { charge: 'charging', invoice: 'invoiced', cancel: 'cancelled' },
+  charging: { pay: 'paid', fail: 'failed' },
   invoiced: { pay: 'paid', cancel: 'cancelled' },
-  failed: { pay: 'paid', invoice: 'invoiced', cancel: 'cancelled' },
+  failed: { charge: 'charging', invoice: 'invoiced', cancel: 'cancelled' },
   paid: { ship: 'delivering', refund: 'refunded' },
   delivering: { deliver: 'delivered', refund: 'refunded' },
   delivered: { refund: 'refunded' },

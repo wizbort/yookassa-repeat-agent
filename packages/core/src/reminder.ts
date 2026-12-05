@@ -4,8 +4,6 @@ import type { ConsumptionEstimate, EventLog, Mandate, Order, ReminderAction } fr
 
 /** How a buyer answer scales the consumption rate. */
 export const RATE_FACTORS = { earlier: 1.15, postpone: 0.9, skip: 0.8 } as const;
-/** Used when a mandate has no intervalDays yet. */
-const FALLBACK_INTERVAL_DAYS = 14;
 
 export interface ReminderOptions {
   /** «Перенести» moves delivery by this many days. Default 3. */
@@ -45,7 +43,7 @@ export function applyReminderAction(
   const adjust = (factor: number) => {
     const next = { ...estimate, unitsPerDay: estimate.unitsPerDay * factor, updatedAt: now.toISOString() };
     events.push(event(now, 'agent', 'consumption_adjusted', { ...ids, productKey: estimate.productKey, from: estimate.unitsPerDay, to: next.unitsPerDay }));
-    const intervalDays = mandate.intervalDays && Math.max(1, Math.round(mandate.intervalDays / factor));
+    const intervalDays = Math.max(1, Math.round(mandate.intervalDays / factor));
     return { next, intervalDays };
   };
   const reschedule = (o: Order, to: Date): Order => {
@@ -70,13 +68,14 @@ export function applyReminderAction(
     case 'postpone': {
       const moved = transition(order, 'reschedule');
       const { next, intervalDays } = adjust(RATE_FACTORS.postpone);
-      const nextOrder = reschedule(moved, addDays(scheduled, opts.postponeDays ?? 3));
+      // Back to 'scheduled' with remindedAt cleared: the scheduler reminds again before the new date.
+      const nextOrder = reschedule({ ...moved, remindedAt: null }, addDays(scheduled, opts.postponeDays ?? 3));
       return { order: nextOrder, mandate: { ...mandate, intervalDays, nextOrderAt: nextOrder.scheduledFor }, estimate: next, events };
     }
     case 'skip': {
       const skipped = transition(order, 'skip');
       const { next, intervalDays } = adjust(RATE_FACTORS.skip);
-      const nextOrderAt = addDays(scheduled, intervalDays ?? FALLBACK_INTERVAL_DAYS).toISOString();
+      const nextOrderAt = addDays(scheduled, intervalDays).toISOString();
       events.push(event(now, 'agent', 'order_skipped', { ...ids, nextOrderAt }));
       return { order: skipped, mandate: { ...mandate, intervalDays, nextOrderAt }, estimate: next, events };
     }
@@ -114,7 +113,7 @@ export function applyNoAnswer(order: Order, mandate: Mandate, now: Date, opts: {
     events.push(event(now, 'agent', 'order_rescheduled', { ...ids, from: order.scheduledFor, to: scheduledFor }));
     return { order: { ...order, missedReminders, scheduledFor }, mandate: { ...mandate, nextOrderAt: scheduledFor }, events };
   }
-  const nextOrderAt = addDays(new Date(order.scheduledFor), mandate.intervalDays ?? FALLBACK_INTERVAL_DAYS).toISOString();
+  const nextOrderAt = addDays(new Date(order.scheduledFor), mandate.intervalDays).toISOString();
   events.push(event(now, 'agent', 'order_skipped', { ...ids, nextOrderAt }));
   return { order: { ...transition(order, 'skip'), missedReminders }, mandate: { ...mandate, nextOrderAt }, events };
 }

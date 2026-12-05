@@ -1,4 +1,4 @@
-import { addDays, intervalFor, packUnits } from './consumption.js';
+import { addDays, packUnits } from './consumption.js';
 import type { ConsumptionEstimate, IsoDate, Kopecks, LineItem, Mandate, Product } from './types.js';
 
 export interface ForecastOrder {
@@ -28,12 +28,12 @@ export interface DemandForecast {
 
 /**
  * Expected mandate orders in [now, now + days] at current prices, for the merchant dashboard.
- * Active mandates only; repeats every mandate.intervalDays (or the interval from estimates).
- * Overdue orders are counted at `now`.
+ * Active mandates only; repeats every mandate.intervalDays. Overdue orders are counted at `now`.
+ * `estimates` is unused since intervalDays became required; kept so callers' signature stays stable.
  */
 export function forecastDemand(
   mandates: Mandate[],
-  estimates: ConsumptionEstimate[],
+  _estimates: ConsumptionEstimate[],
   products: Product[],
   now: Date,
   days = 30,
@@ -50,13 +50,12 @@ export function forecastDemand(
     });
     if (items.length === 0) continue;
     const total = items.reduce((s, i) => s + i.price * i.qty, 0);
-    const interval = mandate.intervalDays ?? intervalFor(mandate, estimates, products);
-    let date = mandate.nextOrderAt ? new Date(mandate.nextOrderAt) : interval ? addDays(now, interval) : null;
-    if (!date) continue;
+    const interval = mandate.intervalDays;
+    let date = mandate.nextOrderAt ? new Date(mandate.nextOrderAt) : addDays(now, interval);
     if (date < now) date = now;
     while (date <= end) {
       orders.push({ date: date.toISOString(), mandateId: mandate.id, shopId: mandate.shopId, buyerId: mandate.buyerId, items, total });
-      if (!interval || interval <= 0) break;
+      if (!(interval > 0)) break;
       date = addDays(date, interval);
     }
   }

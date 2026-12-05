@@ -30,12 +30,23 @@ export interface Fill {
 
 interface FillGroup {
   buyerId: string;
+  shopId: string;
   productKey: string;
   purchases: number;
   fills: Fill[];
 }
 
-/** Restocks per buyer and product key, oldest first; purchases after `until` ignored. */
+export const fillKey = (buyerId: string, shopId: string, productKey: string): string => `${buyerId}|${shopId}|${productKey}`;
+
+/** The estimate for this buyer, shop and product key. */
+export function findEstimate(
+  estimates: ConsumptionEstimate[],
+  of: { buyerId: string; shopId: string; productKey: string },
+): ConsumptionEstimate | undefined {
+  return estimates.find((e) => e.buyerId === of.buyerId && e.shopId === of.shopId && e.productKey === of.productKey);
+}
+
+/** Restocks per buyer, shop and product key, oldest first; purchases after `until` ignored. */
 export function groupFills(purchases: Purchase[], products: Product[], until?: Date): Map<string, FillGroup> {
   const byId = new Map(products.map((p) => [p.id, p]));
   const groups = new Map<string, FillGroup>();
@@ -46,13 +57,13 @@ export function groupFills(purchases: Purchase[], products: Product[], until?: D
     const unitsByKey = new Map<string, number>();
     for (const item of purchase.items) {
       const product = byId.get(item.productId);
-      if (!product || item.qty <= 0) continue;
+      if (!product || !(item.qty >= 1)) continue;
       unitsByKey.set(product.normalizedKey, (unitsByKey.get(product.normalizedKey) ?? 0) + unitsOf(product, item.qty));
     }
     for (const [productKey, units] of unitsByKey) {
-      const key = `${purchase.buyerId}|${productKey}`;
+      const key = fillKey(purchase.buyerId, purchase.shopId, productKey);
       let group = groups.get(key);
-      if (!group) groups.set(key, (group = { buyerId: purchase.buyerId, productKey, purchases: 0, fills: [] }));
+      if (!group) groups.set(key, (group = { buyerId: purchase.buyerId, shopId: purchase.shopId, productKey, purchases: 0, fills: [] }));
       group.purchases++;
       const last = group.fills.at(-1);
       if (last && daysBetween(last.at, at) < SAME_FILL_DAYS) last.units += units;
@@ -70,7 +81,7 @@ export interface EstimateOptions {
 }
 
 /**
- * Units per day per buyer and product key. Each interval between restocks gives a rate
+ * Units per day per buyer, shop and product key. Each interval between restocks gives a rate
  * (units bought / days until the next restock), so 2 packs at once count as 2× units.
  * Rates are exponentially smoothed. An early repurchase (top-up) is merged into the
  * running interval instead of being read as a burst of consumption.
@@ -111,6 +122,7 @@ export function estimateConsumption(
 
     result.push({
       buyerId: group.buyerId,
+      shopId: group.shopId,
       productKey: group.productKey,
       unitsPerDay: rate,
       confidence: confidenceOf(observed),
@@ -141,58 +153,36 @@ export interface PlanOptions {
   /** Deliver this many days before the predicted run-out. Default 2. */
   safetyDays?: number;
   products: Product[];
-  /** Buyer's purchase history; the last restock per key anchors the run-out. Without it, the mandate basket is assumed delivered at `now`. */
+  /** Buyer's purchase history; the last restock of the key anchors the run-out. Without it, the mandate basket is assumed delivered at `now`. */
   purchases?: Purchase[];
-  /** Items whose delivery dates are within this many days of the earliest ride in one delivery. Default 7. */
-  mergeWindowDays?: number;
 }
 
 export interface OrderPlan {
   scheduledFor: Date;
   reminderAt: Date;
-  /** Mandate items in this delivery; items due later wait for their own order. */
-  items: { productId: string; qty: number }[];
 }
 
 /**
- * Next delivery for a mandate: per item, run-out minus safety days; the earliest date wins and
- * items due within the merge window join it. Never sooner than one day from now.
+ * Next delivery for a mandate (one product key): run-out from the last restock minus safety days,
+ * never sooner than one day from now; reminder 3 days before, not before now.
  */
 export function planNextOrder(mandate: Mandate, estimates: ConsumptionEstimate[], now: Date, opts: PlanOptions): OrderPlan {
-  const safetyDays = opts.safetyDays ?? 2;
-  const mergeWindowDays = opts.mergeWindowDays ?? 7;
+  const estimate = findEstimate(estimates, mandate);
+  if (!estimate) throw new Error(`No consumption estimate for mandate ${mandate.id} (${mandate.productKey})`);
   const byId = new Map(opts.products.map((p) => [p.id, p]));
-  const fills = groupFills(opts.purchases ?? [], opts.products, now);
-
-  const due: { item: Mandate['items'][number]; at: Date | null }[] = mandate.items.map((item) => {
+  const basket = mandate.items.reduce((sum, item) => {
     const product = byId.get(item.productId);
-    const estimate = product && estimates.find((e) => e.buyerId === mandate.buyerId && e.productKey === product.normalizedKey);
-    if (!product || !estimate) return { item, at: null };
-    const last = fills.get(`${mandate.buyerId}|${product.normalizedKey}`)?.fills.at(-1) ?? { at: now, units: unitsOf(product, item.qty) };
-    return { item, at: addDays(predictRunOut(estimate, last.at, last.units), -safetyDays) };
-  });
-  const dated = due.filter((d) => d.at !== null).map((d) => d.at!.getTime());
-  if (dated.length === 0) throw new Error(`No consumption estimate for items of mandate ${mandate.id}`);
-
-  const earliest = Math.min(...dated);
-  const scheduledFor = maxDate(new Date(earliest), addDays(now, 1));
-  return {
-    scheduledFor,
-    reminderAt: maxDate(addDays(scheduledFor, -REMINDER_LEAD_DAYS), now),
-    // Items without an estimate ride along with every delivery.
-    items: due.filter((d) => d.at === null || daysBetween(new Date(earliest), d.at) <= mergeWindowDays).map((d) => d.item),
+    return product?.normalizedKey === mandate.productKey ? sum + unitsOf(product, item.qty) : sum;
+  }, 0);
+  const last = groupFills(opts.purchases ?? [], opts.products, now).get(fillKey(mandate.buyerId, mandate.shopId, mandate.productKey))?.fills.at(-1) ?? {
+    at: now,
+    units: basket,
   };
-}
+  if (!(last.units > 0)) throw new Error(`Mandate ${mandate.id} has no '${mandate.productKey}' items`);
 
-/** Days one delivery of the mandate basket lasts: the item that runs out first. Undefined if no estimate matches. */
-export function intervalFor(mandate: Mandate, estimates: ConsumptionEstimate[], products: Product[]): number | undefined {
-  const byId = new Map(products.map((p) => [p.id, p]));
-  const days = mandate.items.flatMap((item) => {
-    const product = byId.get(item.productId);
-    const estimate = product && estimates.find((e) => e.buyerId === mandate.buyerId && e.productKey === product.normalizedKey);
-    return product && estimate ? [unitsOf(product, item.qty) / estimate.unitsPerDay] : [];
-  });
-  return days.length ? Math.min(...days) : undefined;
+  const target = addDays(predictRunOut(estimate, last.at, last.units), -(opts.safetyDays ?? 2));
+  const scheduledFor = maxDate(target, addDays(now, 1));
+  return { scheduledFor, reminderAt: maxDate(addDays(scheduledFor, -REMINDER_LEAD_DAYS), now) };
 }
 
 const dimension = (pack: PackSize): string => (pack.unit === 'g' ? 'kg' : pack.unit);

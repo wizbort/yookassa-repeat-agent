@@ -68,6 +68,18 @@ describe('estimateConsumption', () => {
     expect(e.basedOn).toBe(3);
   });
 
+  it('history is per shop: the same buyer and key in two shops are separate estimates', () => {
+    const list = [
+      purchase(day(0), [[litter, 1]]),
+      purchase(day(20), [[litter, 1]]),
+      purchase(day(5), [[litter, 1]], { shopId: 'shop2' }),
+      purchase(day(15), [[litter, 1]], { shopId: 'shop2' }),
+    ];
+    const all = estimateConsumption(list, products, day(30));
+    expect(all.find((e) => e.shopId === 'shop')!.unitsPerDay).toBeCloseTo(0.25);
+    expect(all.find((e) => e.shopId === 'shop2')!.unitsPerDay).toBeCloseTo(0.5);
+  });
+
   it('separates buyers and product keys, ignores purchases after now', () => {
     const list = [
       purchase(day(0), [[litter, 1], [food, 1]]),
@@ -106,8 +118,7 @@ describe('planNextOrder', () => {
       safetyDays: 2,
     });
     expect(plan.scheduledFor).toEqual(day(38));
-    expect(plan.reminderAt).toEqual(day(35));
-    expect(plan.items).toEqual([{ productId: litter.id, qty: 2 }]);
+    expect(plan).toEqual({ scheduledFor: day(38), reminderAt: day(35) });
   });
 
   it('without history assumes the mandate basket arrives now', () => {
@@ -115,19 +126,14 @@ describe('planNextOrder', () => {
     expect(plan.scheduledFor).toEqual(day(38));
   });
 
-  it('merges items with close dates, leaves far ones for a later delivery', () => {
-    const m = mandate({
-      items: [
-        { productId: litter.id, qty: 2 }, // runs out day 40 → deliver day 38
-        { productId: food.id, qty: 5 }, // 2 kg at 0.05/day → day 40 → day 38
-        { productId: toy.id, qty: 1 }, // no estimate → rides along
-      ],
+  it('uses only the mandate key: other items and other shops do not move the date', () => {
+    const m = mandate({ items: [{ productId: litter.id, qty: 2 }, { productId: toy.id, qty: 1 }] });
+    const otherShop = { ...estimate(5), shopId: 'shop2' };
+    const plan = planNextOrder(m, [otherShop, estimate(0.25), estimate(5, 'toy')], T0, {
+      products,
+      purchases: [purchase(day(-5), [[litter, 1]], { shopId: 'shop2' })],
     });
-    const plan = planNextOrder(m, [estimate(0.25), estimate(0.05, 'food')], T0, { products });
-    expect(plan.items.map((i) => i.productId)).toEqual([litter.id, food.id, toy.id]);
-
-    const far = planNextOrder(m, [estimate(0.25), estimate(0.02, 'food')], T0, { products }); // food lasts 100 days
-    expect(far.items.map((i) => i.productId)).toEqual([litter.id, toy.id]);
+    expect(plan.scheduledFor).toEqual(day(38));
   });
 
   it('overdue: not sooner than tomorrow, reminder right away', () => {
@@ -136,8 +142,8 @@ describe('planNextOrder', () => {
     expect(plan.reminderAt).toEqual(day(50));
   });
 
-  it('throws when no item has an estimate', () => {
-    expect(() => planNextOrder(mandate(), [], T0, { products })).toThrow(/No consumption estimate/);
+  it('throws without an estimate for the mandate key', () => {
+    expect(() => planNextOrder(mandate(), [estimate(0.1, 'food')], T0, { products })).toThrow(/No consumption estimate/);
   });
 });
 
