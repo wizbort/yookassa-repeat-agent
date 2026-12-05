@@ -225,7 +225,7 @@ export function createMockApi(): Api {
         } else {
           status = 'paid';
           m.monthSpent += total;
-          message = `Наличие подтверждено. Списали ${fmtRub(total)} по сохранённой карте •• 4477, чек отправлен на a***@example.ru.`;
+          message = `Наличие подтверждено. Списали ${fmtRub(total)} по сохранённой карте *4477, чек отправлен на a***@example.ru.`;
         }
         nextCycle(m);
       } else if (action === 'earlier') {

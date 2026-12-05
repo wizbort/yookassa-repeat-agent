@@ -28,3 +28,16 @@ const UNIT: Record<PackSize['unit'], string> = { kg: 'кг', g: 'г', l: 'л', p
 export const pack = (p: PackSize | null) => (p ? `${rubFmt.format(p.value)} ${UNIT[p.unit]}` : '');
 
 export const unitLabel = (u: PackSize['unit']) => UNIT[u];
+
+const NB = ' ';
+/**
+ * Russian typesetting for free text: «3 000», «5 470 ₽», «10 л», «— » glued to the previous word,
+ * one- and two-letter words (в, на, до…) glued to the next one.
+ */
+export function typo(s: string): string {
+  return s
+    .replace(/(\d) (?=\d{3}(?!\d))/g, `$1${NB}`)
+    .replace(/(\d) (?=(?:₽|%|л|мл|кг|г|шт|дн|дней|дня|день|ч|мин|с)(?![а-яё]))/gi, `$1${NB}`)
+    .replace(/ (?=[—–] )/g, NB)
+    .replace(/(?<=^|[\s(«"])([а-яё]{1,2}) /gi, `$1${NB}`);
+}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 /** Client-side navigation without a router dependency (see main.tsx). */
 export function navigate(to: string) {
@@ -109,7 +109,7 @@ export function Icon({ name, size = 18, label }: { name: IconName; size?: number
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={2}
+      strokeWidth={1.5}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden={label ? undefined : true}
@@ -119,4 +119,35 @@ export function Icon({ name, size = 18, label }: { name: IconName; size?: number
       <path d={PATHS[name]} />
     </svg>
   );
+}
+
+/** Number that counts to its new value (ease-out, 600 ms); instant with reduced motion. */
+export function Ticker({ value, format = String }: { value: number; format?: (n: number) => string }) {
+  const [shown, setShown] = useState(value);
+  const from = useRef(value);
+  useEffect(() => {
+    const start = from.current;
+    if (start === value) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      from.current = value;
+      setShown(value);
+      return;
+    }
+    const t0 = performance.now();
+    let raf = 0;
+    const step = (t: number) => {
+      const k = Math.min(1, (t - t0) / 600);
+      setShown(start + (value - start) * (1 - Math.pow(1 - k, 3)));
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    from.current = value;
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+  return <span className="num">{format(Math.round(shown))}</span>;
+}
+
+/** Placeholder block while data loads; sized like the content it stands for. */
+export function Skeleton({ h = 16, w = '100%', r = 8 }: { h?: number; w?: number | string; r?: number }) {
+  return <span className="skel" style={{ height: h, width: w, borderRadius: r }} aria-hidden />;
 }
