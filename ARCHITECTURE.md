@@ -7,7 +7,7 @@ Deadline: **6 Dec 12:00 MSK** (repo link, public demo without auth, pitch deck).
 ## Stack
 - TypeScript, Node ≥ 22 (ESM), npm workspaces. Tests: `vitest`. Lint/format: `prettier` defaults.
 - DB: `node:sqlite` (built-in, no native deps), one file `data/regulyar.db`. All SQL in `apps/server/src/db/`.
-- HTTP: `fastify`. Telegram: `grammy` (long polling locally, webhook in prod). Web: Vite + React + TypeScript.
+- HTTP: `fastify`. Telegram: `grammy` (long polling everywhere). Web: Vite + React + TypeScript.
 - LLM: provider-agnostic adapter (`packages/ai`), OpenAI-compatible chat API; provider chosen by env (`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`). Every AI function has a deterministic fallback so the demo works without a key.
 - YooKassa: our own JSON-RPC client for `https://mcp.yookassa.ru/hackathon` (`packages/yookassa`). Token only from env, never logged.
 
@@ -71,6 +71,30 @@ Prompts in Russian, outputs strict JSON, validated with `zod`.
 - `POST /api/mandates/:id/...` (accept|pause|cancel|edit)
 - `GET  /api/demo/*` — public, read-only demo endpoints for the jury page (timeline of events, before/after metrics)
 - `POST /api/demo/simulate` — fast-forward time for the demo (dev/demo flag only)
+
+## Architecture review decisions (05.12 23:00 MSK) — binding for all sessions
+
+### P0
+1. **No double charge.** `create_payment` has no idempotency key. Add `OrderStatus 'charging'`, `Order.chargeRef: string|null` (`R-<orderId>-<attempt>`), `Order.chargeStartedAt`. Charge = `UPDATE orders SET status='charging', charge_ref=? WHERE id=? AND status='stock_confirmed'` (proceed only if 1 row changed) → commit → `create_payment` with `description` containing `chargeRef`. On start-up, orders stuck in `charging` are reconciled via `get_payments(created_at_gte=chargeStartedAt)` matching the description; a new attempt only after the previous is confirmed `canceled`. DB: `UNIQUE(mandate_id, scheduled_for)`.
+2. **Auth.** Buyer: Mini App `initData` verified by HMAC (key = HMAC_SHA256("WebAppData", botToken), `auth_date` ≤ 24 h); web fallback = link from the bot signed with `APP_SECRET` (buyerId + expiry). buyerId always from the token, never from the body. Shop: `POST /api/shops` returns `adminToken` once (store hash only); cabinet routes need `Authorization: Bearer <adminToken>`. Bot callbacks check `ctx.from.id` = order's buyer. Ids = random UUIDs.
+3. **Demo endpoints.** `/api/demo/*` read only the seeded demo shops, mask email/phone, never return tokens or `paymentMethodId`. `POST /api/demo/simulate` only with `DEMO_MODE=1`, only demo shops, rate-limited (1/min), moves a virtual clock offset — never rewrites data.
+4. **Keys.** `ConsumptionEstimate.shopId` added (history is per shop). `normalizedKey` excludes pack size (2 kg → 4 kg substitute keeps the estimate); `unitsPerDay` in base units (kg / l / pcs). Saved payment method belongs to the shop account → `Membership.paymentMethodId`; `Mandate.paymentMethodId` is a copy.
+5. **Time.** `IsoDate` = UTC instant (`toISOString()`). Calendar logic (month-to-date budget, T-3 days reminder) in `Europe/Moscow`. Core functions take `now: Date`; no `Date.now()` in core. Server has one `clock()` including the demo offset.
+6. **Receipt contact.** `BuyerContact = { email: string } | { phone: string }` (same shape as the receipt customer). Onboarding requires it before the first order.
+
+### P1
+- One mandate per product key (`Mandate.productKey`, required `intervalDays`). Several mandates of one buyer with close dates may still be shown together, but scheduling is per mandate.
+- `payments` table: `(paymentId PK, shopId, buyerId, orderId, kind 'initial'|'repeat'|'invoice', amount, status, chargeRef)` replaces the missing MCP `metadata`. `Purchase.paymentId` nullable for imports.
+- Money: `LineItem.price` = unit price (kopecks), `qty` integer ≥ 1, `total = Σ price×qty` = receipt total. Month-to-date = paid orders − refunds in the Moscow calendar month.
+- Pinned signatures: `estimateConsumption(purchases, products, now)`, `decideCharge(order, mandate, monthToDate, now)`, `transition(order, event)`, `ai.parseReply(text, ctx): Promise<{ result: {intent, args}, source }>`, one yookassa client per shop from the decrypted token.
+- Scheduler tick 30 s + catch-up on start; overdue reminder → send now and move `scheduledFor` to now + 3 days; never charge without confirm. `Order.remindedAt`, `Order.stockDeadlineAt`.
+- Shop token validated with `get_payments{limit:1}` before saving; AES-256-GCM; never returned by the API or written to EventLog.
+
+### P2 — cut to finish in time
+`apps/mcp` (stretch only); statuses `delivering/delivered` → a "notify shop" message; `classifyPurchase` and `cleanCatalog` may stay fallback-only; "shop has a website" flow → mention only; manual stock = one bot button; failed-charge demo only if a declining test card is confirmed (else labelled as simulated).
+
+### Deployment
+One Node process (Fastify + grammY + scheduler + SQLite) on one VM reachable from Russia, Caddy for HTTPS. Bot uses **long polling** everywhere (`deleteWebhook` on start). The jury path is the web `/demo` page plus the signed-link web app; Telegram is a bonus channel (throttled in Russia).
 
 ## Environment
 `.env` (never committed): `YOOKASSA_MCP_URL`, `YOOKASSA_MCP_TOKEN`, `YOOKASSA_SHOP_ID`, `TELEGRAM_BOT_TOKEN`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `APP_SECRET` (encrypts shop tokens), `PUBLIC_URL`. `.env.example` lists them.
