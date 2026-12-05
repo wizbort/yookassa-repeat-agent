@@ -21,7 +21,7 @@ OPTIONS = {
     "c": dict(r=21, w=6, span=150, end=-90, L=10, spread=50, dot=6.5),
     "d": dict(r=21.5, w=5, span=155, end=-50, L=11, spread=48, dot=6),
 }
-FINAL = "b"
+FINAL = "d"
 
 
 def pt(a, r, c=32):
@@ -46,7 +46,7 @@ def arrow(a_start, a_end, r, w, L, spread, color):
     (ax, ay), (bx, by) = wings
     d = (f"M{x0:.2f} {y0:.2f}A{r} {r} 0 0 0 {xb:.2f} {yb:.2f}L{x1:.2f} {y1:.2f}"
          f"M{ax:.2f} {ay:.2f}L{x1:.2f} {y1:.2f}L{bx:.2f} {by:.2f}")
-    return f'<path fill="none" stroke="{color}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round" d="{d}"/>'
+    return f'<path fill="none" stroke="{color}" stroke-width="{w}" stroke-linecap="butt" stroke-linejoin="round" d="{d}"/>'
 
 
 def mark(fg, ac, o):
