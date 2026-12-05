@@ -1,4 +1,4 @@
-"""Concept sheet for the «Регуляр» mark: 10 symbol directions + wordmarks.
+"""Concept sheet for the «Регуляр» mark: cycle-arrow variations (owner sketch) + wordmarks.
 
 Run:  python docs/brand/src/concepts.py <dir with Onest.ttf, Manrope.ttf, Unbounded.ttf>
 (variable fonts from github.com/google/fonts, OFL). Writes docs/brand/concepts/.
@@ -22,43 +22,69 @@ def dot(x, y, r, c):
     return f'<circle cx="{x}" cy="{y}" r="{r}" fill="{c}"/>'
 
 
+def pt(a, r=22, c=32):
+    """Point on a circle; angle in degrees clockwise from 12 o'clock."""
+    t = math.radians(a)
+    return c + r * math.sin(t), c - r * math.cos(t)
+
+
+def arc(a0, a1, r=22):
+    """Arc from a0 to a1 going counter-clockwise (a decreasing), like the owner's sketch."""
+    (x0, y0), (x1, y1) = pt(a0, r), pt(a1, r)
+    return f"M{x0:.2f} {y0:.2f}A{r} {r} 0 {int(a0 - a1 > 180)} 0 {x1:.2f} {y1:.2f}"
+
+
+def head(a, r=22, L=9, spread=40, filled=False, fg="#000", w=6):
+    """Arrowhead at angle a on the circle, pointing along the counter-clockwise tangent."""
+    x, y = pt(a, r)
+    t = math.radians(a)
+    dx, dy = -math.cos(t), -math.sin(t)
+    wings = []
+    for s in (spread, -spread):
+        k = math.radians(180 + s)
+        wx = dx * math.cos(k) - dy * math.sin(k)
+        wy = dx * math.sin(k) + dy * math.cos(k)
+        wings.append((x + L * wx, y + L * wy))
+    (ax, ay), (bx, by) = wings
+    if filled:
+        tx, ty = x + dx * 4, y + dy * 4
+        return f'<path fill="{fg}" stroke="{fg}" stroke-width="2" stroke-linejoin="round" d="M{ax:.2f} {ay:.2f}L{tx:.2f} {ty:.2f}L{bx:.2f} {by:.2f}z"/>'
+    return st(fg, f"M{ax:.2f} {ay:.2f}L{x:.2f} {y:.2f}L{bx:.2f} {by:.2f}", w)
+
+
+def cyc(c1, c2, r=22, w=6, top=(80, -55), bot=(250, 115), L=9, filled=False):
+    """Two counter-clockwise arcs with arrowheads, colours c1 (top) and c2 (bottom)."""
+    return (st(c1, arc(*top, r), w) + head(top[1], r, L, fg=c1, w=w, filled=filled)
+            + st(c2, arc(*bot, r), w) + head(bot[1], r, L, fg=c2, w=w, filled=filled))
+
+
+R_GLYPH = {}
+
+
+def letter_r(fg, cx=32, cy=32, cap=20):
+    d, w, capu, _ = R_GLYPH["d"]
+    s = cap / capu
+    return f'<g transform="translate({cx - w * s / 2:.2f} {cy + cap / 2:.2f}) scale({s:.4f})"><path fill="{fg}" d="{d}"/></g>'
+
+
 # key: (title, idea, font, case, draw(fg, accent, knockout) -> SVG on a 64x64 grid)
 CONCEPTS = {
-    "01-guillemets": ("01 · «•» Ёлочки", "Слоган «в одно «да»» — русские кавычки-ёлочки, внутри точка-момент. Типографский, ни на кого не похож.",
-        "Onest", "Регуляр",
-        lambda fg, ac, ko: st(fg, "M16 21 7 32l9 11M27 21l-9 11 9 11M37 21l9 11-9 11M48 21l9 11-9 11", 6) + dot(32, 32, 4.5, ac)),
-    "02-r-drop": ("02 · «Р» с каплей", "Ножка «Р» обрывается точкой: запас кончается — и в этот момент приходит магазин.",
-        "Manrope", "Регуляр",
-        lambda fg, ac, ko: st(fg, "M22 42V10h11a12 12 0 0 1 0 24H22") + dot(22, 54, 4.8, ac)),
-    "03-r-level": ("03 · «Р»-уровень", "Чаша «Р» — банка с запасом: уровень виден, агент следит за ним сам.",
-        "Onest", "Регуляр",
-        lambda fg, ac, ko: f'<defs><clipPath id="c3{fg[1:]}"><circle cx="33" cy="24" r="9.5"/></clipPath></defs>'
-        f'<rect x="20" y="25" width="28" height="12" fill="{ac}" clip-path="url(#c3{fg[1:]})"/>'
-        + st(fg, "M20 56V24a13 13 0 1 1 13 13H20", 6.5)),
-    "04-toggle": ("04 · Тумблер «да»", "Один раз включил — дальше само. Тумблер в положении «да» с галочкой.",
-        "Manrope", "регуляр",
-        lambda fg, ac, ko: f'<rect x="3" y="16" width="58" height="32" rx="16" fill="{fg}"/>' + dot(45, 32, 11.5, ko)
-        + st(ac, "M40 32.5l3.5 3.5 6.5-7", 3.6)),
-    "05-loop": ("05 · Петля", "Линия времени делает петлю и идёт дальше: повтор без календаря.",
-        "Unbounded", "регуляр",
-        lambda fg, ac, ko: st(fg, "M5 47c14 0 31-5 31-21a9.5 9.5 0 0 0-19 0c0 16 17 21 31 21", 6.5) + dot(57, 47, 4.5, ac)),
-    "06-r-check": ("06 · «Р»-да", "Ножка буквы «Р» заканчивается галочкой: буква и «да» в одном знаке.",
-        "Onest", "Регуляр",
-        lambda fg, ac, ko: st(ac, "M10 43l10 10", 7) + st(fg, "M20 53V11h12a12 12 0 0 1 0 24H20")),
-    "07-hourglass": ("07 · Часы расхода", "Песочные часы: товар убывает в своём темпе, не по календарю.",
-        "Manrope", "Регуляр",
-        lambda fg, ac, ko: f'<path fill="{ac}" d="M32 40l9.5 9H22.5z"/>' + st(fg, "M18 9h28M18 55h28M22 9c0 14 20 14 20 23S22 41 22 55M42 9c0 14-20 14-20 23s20 9 20 23", 5.5)),
-    "08-bubble": ("08 · Реплика «да»", "Сообщение в чате с галочкой: весь сервис — один ответ покупателя.",
-        "Onest", "регуляр",
-        lambda fg, ac, ko: f'<path fill="{fg}" d="M32 6a26 25 0 1 1-13.5 46.2L7 56l3.6-10.6A25 25 0 0 1 32 6z"/>'
-        + st(ko, "M21 31.5l7.5 7.5L44 23.5", 6) + dot(47, 13, 5, ac)),
-    "09-infinity": ("09 · Бесконечность", "Одна линия без конца; точка — товар, который едет по кругу.",
-        "Unbounded", "регуляр",
-        lambda fg, ac, ko: st(fg, "M32 32c-6-8-10-12-16-12a12 12 0 0 0 0 24c6 0 10-4 16-12s10-12 16-12a12 12 0 0 1 0 24c-6 0-10-4-16-12", 6.5)
-        + dot(48, 20, 4.6, ac)),
-    "10-rhythm": ("10 · Ритм расхода", "Точки с разным шагом — расход, а не расписание; в конце — «да».",
-        "Manrope", "Регуляр",
-        lambda fg, ac, ko: dot(7, 40, 4, fg) + dot(17, 40, 4, fg) + dot(30, 40, 4, fg) + st(ac, "M41 37l6 6 12-15", 6.5)),
+    "c1-sketch": ("1 · Как на эскизе", "Две стрелки по кругу, открытые головки. Повтор: покупка → покупка.",
+        "Onest", "Регуляр", lambda fg, ac, ko: cyc(fg, fg)),
+    "c2-two-sides": ("2 · Магазин и покупатель", "Одна стрелка — магазин привозит, вторая (янтарь) — покупатель говорит «да».",
+        "Onest", "Регуляр", lambda fg, ac, ko: cyc(fg, ac)),
+    "c3-yes-inside": ("3 · Цикл с «да» внутри", "Каждый круг заканчивается одним «да» — галочка в центре.",
+        "Manrope", "Регуляр", lambda fg, ac, ko: cyc(fg, fg, r=24, w=5.5) + st(ac, "M24 32.5l5.5 5.5L41 26.5", 5.5)),
+    "c4-dot-inside": ("4 · Цикл вокруг товара", "Товар в центре, сервис ходит вокруг него. Самый спокойный вариант.",
+        "Manrope", "регуляр", lambda fg, ac, ko: cyc(fg, fg) + dot(32, 32, 6, ac)),
+    "c5-arrow-dot": ("5 · Расход → пополнение", "Верхняя стрелка — пополнение, нижняя дуга кончается точкой: товар на исходе.",
+        "Onest", "Регуляр", lambda fg, ac, ko: st(fg, arc(80, -55), 6) + head(-55, fg=fg) + st(fg, arc(250, 125), 6) + dot(*pt(112), 4.8, ac)),
+    "c6-bold": ("6 · Плотный", "Толстая линия, залитые головки, повёрнут: читается в 16 px и на аватаре.",
+        "Unbounded", "регуляр", lambda fg, ac, ko: f'<g transform="rotate(-20 32 32)">{cyc(fg, fg, r=21, w=8, L=8, filled=True)}</g>'),
+    "c7-r-inside": ("7 · «Р» в цикле", "Буква «Р» внутри круговых стрелок: имя + повтор, хорошо для аватара.",
+        "Onest", "Регуляр", lambda fg, ac, ko: cyc(fg, ac, r=25, w=5) + letter_r(fg, cap=21)),
+    "c8-long-short": ("8 · Долго и коротко", "Длинная дуга — товар расходуется, короткая янтарная — момент «да».",
+        "Manrope", "Регуляр", lambda fg, ac, ko: cyc(fg, ac, top=(150, -55), bot=(262, 205))),
 }
 
 FONTS = {"Onest": 620, "Manrope": 740, "Unbounded": 560}
@@ -97,6 +123,7 @@ def main(font_dir):
     OUT.mkdir(parents=True, exist_ok=True)
     for old in OUT.glob("*.svg"):
         old.unlink()
+    R_GLYPH["d"] = wordmark(font_dir, "Onest", "Р", 0)
     cards = []
     for key, (title, idea, fam, text, f) in CONCEPTS.items():
         light, dark = f(PRIMARY, ACCENT, "#fff"), f(MINT, ACCENT, DARK)
@@ -108,14 +135,14 @@ def main(font_dir):
 <div class="row">{sizes}<div class="tile dk">{svg(dark, 64)}</div><div class="circ">{avatar}</div></div>
 <div class="lock">{lockup(light, wm, INK)}</div><small>{fam}</small></section>''')
     (OUT / "index.html").write_text(f'''<!doctype html><html lang="ru"><head><meta charset="utf-8">
-<title>Регуляр — 10 направлений знака</title><style>
+<title>Регуляр — круговые стрелки (по эскизу)</title><style>
 body{{font:14px/1.4 system-ui,sans-serif;background:{PAPER};color:{INK};margin:0;padding:24px;width:1240px}}
 h1{{margin:0 0 4px;font-size:24px}} .grid{{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}}
 section{{background:#fff;border-radius:14px;padding:16px 18px}} h2{{margin:0 0 2px;font-size:17px}} p{{margin:0 0 8px;color:#4a5a56;min-height:38px}}
 .row{{display:flex;gap:14px;align-items:flex-end}} .sz{{text-align:center}} small{{display:block;color:#8a9894;font-size:11px}}
 .tile{{width:96px;height:96px;display:grid;place-items:center;border-radius:12px}} .dk{{background:{DARK}}}
 .circ{{width:96px;height:96px;border-radius:50%;overflow:hidden}} .lock{{margin-top:10px}}
-</style></head><body><h1>Регуляр — 10 направлений знака</h1>
+</style></head><body><h1>Регуляр — круговые стрелки (по эскизу)</h1>
 <p>В каждой карточке: размеры 16–64 px, тёмная тема, аватар бота (круг), логотип со словом. Шрифты Onest / Manrope / Unbounded (OFL), в кривых. Палитра: хвоя #0B6E5F, мята #6FD3B9 (тёмная тема), янтарь #F0A23B.</p>
 <div class="grid">{"".join(cards)}</div></body></html>''')
 
