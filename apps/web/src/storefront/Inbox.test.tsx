@@ -30,7 +30,7 @@ describe('Inbox (bot messages on the web)', () => {
     const { client, onAction } = setup();
     fireEvent.click(await screen.findByRole('button', { name: 'Подтверждаю' }));
     await waitFor(() => expect(client.pressButton).toHaveBeenCalledWith('confirm:o1'));
-    expect((await screen.findByRole('status')).textContent).toBe('Списали 5 470 ₽');
+    expect((await screen.findByRole('status')).textContent?.replace(/\u00a0/g, ' ')).toBe('Списали 5 470 ₽');
     expect(onAction).toHaveBeenCalled();
   });
 

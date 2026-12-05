@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api as defaultApi, type Api, type InboxMessage } from '../api';
-import { dateTime } from '../format';
+import { dateTime, typo } from '../format';
 import { openExternal } from '../telegram';
 import { ErrorBox, Icon, useLoad } from '../ui';
 
@@ -40,7 +40,7 @@ export function Inbox({ client = defaultApi, onAction }: { client?: Client; onAc
         {messages.map((m) => (
           <div key={m.id} className="bot-msg">
             <div className="bubble bot">
-              {m.text}
+              {typo(m.text)}
               <span className="bubble-time">{dateTime(m.at)}</span>
             </div>
             {m.buttons.length > 0 && (
@@ -60,7 +60,7 @@ export function Inbox({ client = defaultApi, onAction }: { client?: Client; onAc
         ))}
         {answer && (
           <div className="bubble bot" role="status">
-            {answer}
+            {typo(answer)}
           </div>
         )}
       </div>

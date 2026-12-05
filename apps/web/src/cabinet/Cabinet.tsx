@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ApiError, api, auth, isMock, withDemoFallback, type Dashboard, type OrderView } from '../api';
 import { date, dateTime, days, rub } from '../format';
-import { ErrorBox, Icon, Link, Logo, Tag, useLoad, type IconName, type TagKind } from '../ui';
+import { ErrorBox, Icon, Link, Logo, Skeleton, Tag, useLoad, type IconName, type TagKind } from '../ui';
 import { InviteCard } from './InviteCard';
 import './cabinet.css';
 
@@ -90,7 +90,26 @@ function CabinetView({ shopId, demo, onUnauthorized }: { shopId: string; demo: b
     [shopId, demo],
   );
   if (dash.error) return <div className="narrow"><ErrorBox error={dash.error} onRetry={dash.reload} /></div>;
-  if (!dash.data) return <div className="loading">Собираем данные магазина…</div>;
+  if (!dash.data)
+    return (
+      <div className="cab">
+        <aside className="cab-side">
+          <Logo />
+        </aside>
+        <main className="cab-main" aria-busy="true" aria-label="Загружаем кабинет">
+          <Skeleton h={36} w="40%" />
+          <div className="cab-kpis">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} h={112} r={12} />
+            ))}
+          </div>
+          <div className="cab-grid">
+            <Skeleton h={320} r={12} />
+            <Skeleton h={320} r={12} />
+          </div>
+        </main>
+      </div>
+    );
   const d = dash.data;
   const withMandate = d.regularBuyers.filter((b) => b.mandateStatus === 'active').length;
 

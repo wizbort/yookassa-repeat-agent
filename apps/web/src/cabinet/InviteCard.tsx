@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import type { ShopPublic } from '../api';
+import { toast } from '../ui';
 
 /** Invite link: Telegram deep link plus the plain web link (Telegram is throttled in Russia). */
 export function InviteCard({ shop }: { shop: ShopPublic }) {
@@ -10,7 +11,11 @@ export function InviteCard({ shop }: { shop: ShopPublic }) {
   useEffect(() => {
     QRCode.toString(shop.inviteUrl, { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#14141F', light: '#FFFFFF' } }).then(setSvg, () => setSvg(''));
   }, [shop.inviteUrl]);
-  const copy = (s: string) => navigator.clipboard?.writeText(s).then(() => setCopied(s));
+  const copy = (s: string) =>
+    navigator.clipboard?.writeText(s).then(() => {
+      setCopied(s);
+      toast('Ссылка скопирована');
+    });
 
   return (
     <section className="panel">
