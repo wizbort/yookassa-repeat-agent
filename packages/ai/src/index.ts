@@ -5,7 +5,7 @@ import { cleanCatalogFallback, guessCategory, type CleanCatalog } from './catalo
 import { createLlm, type LlmConfig } from './llm.js';
 import { describeSubstitute, groupOf, normalizeProductsFallback, substituteCandidates, suggestSubstituteFallback, type CatalogItem, type ProductGroup, type Substitute } from './products.js';
 import { classifyPurchaseFallback, explainOfferFallback, intervalText, offerTextIsSafe, type Classification, type OfferInput, type PurchaseLine } from './purchase.js';
-import { addDays, parseReplyFallback, type ParsedReply, type ReplyArgs, type ReplyContext } from './reply.js';
+import { addDays, localToday, parseReplyFallback, type ParsedReply, type ReplyArgs, type ReplyContext } from './reply.js';
 import { rubles } from './text.js';
 
 export * from './catalog.js';
@@ -78,7 +78,7 @@ export function createAi(cfg: LlmConfig = {}) {
     },
 
     parseReply(text: string, context: ReplyContext): Promise<AiResult<ParsedReply>> {
-      const today = context.today?.slice(0, 10) ?? new Date().toISOString().slice(0, 10);
+      const today = context.today?.slice(0, 10) ?? localToday();
       const next = context.nextDate.slice(0, 10);
       return run(text.trim() ? async (call) => {
         const out = await call(

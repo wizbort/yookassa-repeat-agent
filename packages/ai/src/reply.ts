@@ -33,7 +33,7 @@ const toDate = (iso: string) => new Date(iso.slice(0, 10) + 'T00:00:00Z');
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 export const addDays = (isoDate: string, n: number) => iso(new Date(toDate(isoDate).getTime() + n * DAY));
 const diffDays = (a: string, b: string) => Math.round((toDate(a).getTime() - toDate(b).getTime()) / DAY);
-const localToday = () => {
+export const localToday = () => {
   const d = new Date();
   return iso(new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())));
 };
