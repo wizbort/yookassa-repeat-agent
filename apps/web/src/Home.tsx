@@ -1,22 +1,81 @@
 import { Link, Logo } from './ui';
+import './home.css';
+
+const VALUES: [string, string, string][] = [
+  ['1 касание', 'вместо 5 шагов и 11 полей', 'Повторный заказ — одно «Подтверждаю». Средний чекаут по Baymard — 5 шагов и 11 полей формы.'],
+  ['1,5%', 'с оборота поручений', 'Против 40–48% цены, которые магазин отдаёт маркетплейсу. Окупается при +5–8% заказов.'],
+  ['83%', 'выручки Chewy', 'Столько дают клиенты автодоставки — $10,5 млрд в год. Повторные покупки — основа выручки таких магазинов.'],
+];
 
 export default function Home() {
   return (
-    <div className="page">
-      <div className="topbar"><Logo /></div>
-      <div className="hero">
-        <h1>Повторные заказы в одно «да» для магазинов ЮKassa</h1>
-        <p className="hint">
-          Агент замечает, что покупатель берёт одно и то же, и со второй покупки предлагает поручение: привозить, когда заканчивается, в пределах
-          бюджета. За 3 дня — «как запасы?», покупатель отвечает «Подтверждаю» — списание по сохранённому способу оплаты с чеком.
-        </p>
-      </div>
-      <div className="grid two">
-        <Link to="/demo" className="card"><h3>Демо для жюри →</h3><p className="hint small">Сценарий по шагам, вызовы MCP ЮKassa, было / стало</p></Link>
-        <Link to="/s/hvost" className="card"><h3>Витрина покупателя →</h3><p className="hint small">«Хвост и Миска»: каталог, корзина, мои поручения</p></Link>
-        <Link to="/shop/demo" className="card"><h3>Кабинет магазина →</h3><p className="hint small">Покупатели с регулярным спросом, прогноз на 30 дней</p></Link>
-        <Link to="/shop/new" className="card"><h3>Подключить магазин →</h3><p className="hint small">Токен ЮKassa + прайс = витрина и ссылка-приглашение</p></Link>
-      </div>
+    <div className="home">
+      <header className="home-top">
+        <Logo />
+        <nav>
+          <Link to="/demo">Демо</Link>
+          <Link to="/shop/demo">Кабинет магазина</Link>
+          <Link to="/s/hvost">Витрина</Link>
+        </nav>
+      </header>
+
+      <section className="home-hero">
+        <div>
+          <h1>Повторные заказы в одно «да» для магазинов ЮKassa</h1>
+          <p className="home-lead">
+            Агент замечает, что покупатель берёт одно и то же, сам предлагает поручение с бюджетом, за 3 дня спрашивает «как запасы?» и списывает
+            сохранённым способом только после «Подтверждаю».
+          </p>
+          <div className="row">
+            <Link to="/demo" className="btn">
+              Смотреть демо
+            </Link>
+            <Link to="/shop/new" className="btn secondary">
+              Подключить магазин
+            </Link>
+          </div>
+        </div>
+        <figure className="home-chat" aria-label="Пример сообщения бота">
+          <div className="chat-note">6 декабря · оплачено 1 780 ₽ · чек отправлен</div>
+          <div className="bot-msg">
+            <div className="bubble bot">
+              Наполнитель 10 л вы берёте по 2 пакета примерно раз в 3 недели. Привозить сам, пока не закончился?
+              {'\n\n'}Бюджет: до 6 000 ₽ за раз, 10 000 ₽ в месяц.
+            </div>
+            <div className="kbd">
+              <div className="kbd-row">
+                <button tabIndex={-1} aria-disabled>
+                  Создать поручение
+                </button>
+              </div>
+              <div className="kbd-row">
+                <button tabIndex={-1} aria-disabled>
+                  Изменить бюджет
+                </button>
+                <button tabIndex={-1} aria-disabled>
+                  Не нужно
+                </button>
+              </div>
+            </div>
+          </div>
+          <figcaption className="muted small">Сообщение бота после второй покупки. Расчёт — код, текст — ИИ.</figcaption>
+        </figure>
+      </section>
+
+      <section className="home-values" aria-label="Польза в цифрах">
+        {VALUES.map(([num, unit, text]) => (
+          <div key={num}>
+            <p className="home-num">
+              <b>{num}</b> <span>{unit}</span>
+            </p>
+            <p className="muted small">{text}</p>
+          </div>
+        ))}
+      </section>
+
+      <footer className="home-foot muted small">
+        Хакатон «Агентизация платежей с MCP ЮKassa», трек 2. Оплаты, повторные списания, ссылки на оплату, возвраты и чеки — через MCP ЮKassa.
+      </footer>
     </div>
   );
 }

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, loadMock, withDemoFallback, type Api, type DemoBuyer, type DemoEvent, type DemoMetrics, type DemoTimeline, type MandateView } from '../api';
+import { ApiError, withDemoFallback, type Api, type DemoBuyer, type DemoEvent, type DemoMetrics, type DemoTimeline } from '../api';
 import { date, dateTime } from '../format';
-import { MandateCard } from '../storefront/MandateCard';
-import { Badge, Link, Logo } from '../ui';
+import { Link, Logo, Tag } from '../ui';
+import './live.css';
 
 const COOLDOWN_S = 60; // server rate limit for POST /api/demo/simulate
 
@@ -18,6 +18,7 @@ const STEPS: [title: string, what: string][] = [
 
 const ACTOR: Record<DemoEvent['actor'], string> = { agent: 'агент', buyer: 'покупатель', shop: 'магазин', system: 'система' };
 
+/** `/demo/live` — the server's real timeline: what the agent did and which MCP calls it made. */
 export default function Demo() {
   const [timeline, setTimeline] = useState<DemoTimeline | null>(null);
   const [metrics, setMetrics] = useState<DemoMetrics | null>(null);
@@ -78,181 +79,104 @@ export default function Demo() {
   }
 
   const byStep = (n: number) => timeline?.events.filter((e) => e.step === n) ?? [];
-  // Steps before the latest one with events count as done (e.g. the seeded shop logs no step-1 event).
+  // Steps before the latest one with events count as done (e.g. a seeded shop logs no step-1 event).
   const latest = Math.max(0, ...(timeline?.events.filter((e) => e.step !== 6).map((e) => e.step) ?? []));
   const isDone = (n: number) => byStep(n).length > 0 || (n !== 6 && n < latest);
   const nextStep = STEPS.findIndex((_, i) => i !== 5 && !isDone(i + 1)) + 1;
 
   return (
-    <div className="page wide">
-      <div className="topbar">
+    <div className="live">
+      <header className="live-top">
         <Logo />
-        <div className="row small">
-          <Badge kind="real">● реально: MCP ЮKassa, платежи, чеки, возвраты</Badge>
-          <Badge kind="sim">○ симуляция: время, доставка</Badge>
-        </div>
-      </div>
+        <Link to="/demo" className="btn secondary sm">К сцене демо</Link>
+      </header>
+      <h1>Живой журнал сервера</h1>
+      <p className="muted live-lead">
+        Что агент сделал на самом деле и какие вызовы MCP ЮKassa отправил в тестовый магазин. Зелёное — реальные вызовы, серое — симуляция времени,
+        склада и доставки.
+      </p>
 
       {offline && (
-        <div className="card small" role="status" style={{ borderColor: 'var(--warn)' }}>
-          Сервер демо недоступен — показываем сохранённую копию сценария с примерными данными. Живые вызовы MCP ЮKassa идут, когда сервер работает.
-        </div>
-      )}
-
-      <div className="hero">
-        <h1>Регуляр: повторные заказы в одно «да»</h1>
-        <p className="hint">
-          Готовый сервис для магазинов на ЮKassa (трек 2). Агент сам замечает повторный спрос, предлагает поручение с бюджетом, за 3 дня спрашивает
-          «как запасы?» и после «Подтверждаю» списывает по сохранённому способу оплаты с чеком — через MCP ЮKassa.
+        <p className="live-offline small" role="status">
+          Сервер демо недоступен — показана сохранённая копия сценария с примерными данными.
         </p>
-        <div className="row">
-          <Link to="/s/hvost" className="btn">Витрина покупателя</Link>
-          <Link to="/shop/demo" className="btn ghost">Кабинет магазина</Link>
-        </div>
-      </div>
+      )}
 
       <DemoBuyers />
 
-      <section className="card" aria-label="Как смотреть">
-        <h2>Как смотреть эту страницу</h2>
-        <ol className="small" style={{ paddingLeft: 18, margin: 0 }}>
-          <li>Ниже — сценарий из 7 шагов: магазин подключился, покупатель дважды купил, агент предложил поручение и дальше.</li>
-          <li>Кнопка «Перемотать время» сдвигает часы демо вперёд: агент напоминает, покупатель отвечает, проходят оплаты и чеки.</li>
-          <li>Зелёные события — настоящие вызовы MCP ЮKassa в тестовом магазине; фиолетовые — симуляция (время, доставка, ответы покупателя).</li>
-          <li>Telegram не нужен: витрина и поручения работают и обычной веб-ссылкой. Ниже можно нажать кнопки покупателя самому.</li>
-        </ol>
-      </section>
-
-      <section className="grid two" aria-label="Было и стало">
-        <div className="card">
-          <h2>Было: повторная покупка</h2>
-          <div className="compare">
-            <div><div className="big">5</div><span className="hint">шагов чекаута</span></div>
-            <div><div className="big">11</div><span className="hint">полей формы</span></div>
-          </div>
-          <p className="hint small" style={{ marginTop: 8 }}>
-            Средний чекаут по Baymard Institute — и так каждый раз. Повтор держится на памяти покупателя: забыл — ушёл на маркетплейс.
-          </p>
-        </div>
-        <div className="card accent">
-          <h2>Стало: одно касание</h2>
-          <div className="compare">
-            <div><div className="big">1</div><span className="hint">касание «Подтверждаю»</span></div>
-            <div><div className="big">0</div><span className="hint">полей и подсчётов</span></div>
-          </div>
-          <p className="hint small" style={{ marginTop: 8 }}>Без ответа ничего не списываем. Бюджет на заказ и на месяц включён по умолчанию.</p>
-        </div>
-      </section>
-
       {metrics && (
-        <div className="kpis">
-          <div className="kpi"><span className="hint small">Вызовов MCP ЮKassa</span><b>{metrics.mcpCalls}</b></div>
-          <div className="kpi"><span className="hint small">Платежей</span><b>{metrics.payments}</b></div>
-          <div className="kpi"><span className="hint small">Чеков 54-ФЗ</span><b>{metrics.receipts}</b></div>
-          <div className="kpi"><span className="hint small">Магазинов подключено</span><b>{metrics.shops}</b></div>
+        <div className="live-metrics">
+          <div><b className="num">{metrics.realMcpCalls ?? metrics.mcpCalls}</b><span>вызовов MCP ЮKassa</span></div>
+          <div><b className="num">{metrics.payments}</b><span>платежей</span></div>
+          <div><b className="num">{metrics.receipts}</b><span>чеков 54-ФЗ</span></div>
+          <div><b className="num">{metrics.shops}</b><span>магазинов</span></div>
         </div>
       )}
 
-      <div className="card" style={{ position: 'sticky', top: 8, zIndex: 5 }}>
-        <div className="spread" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
-          <div>
-            <span className="hint small">Время демо</span>{' '}
-            <b>{timeline ? date(timeline.now) : '…'}</b> <Badge kind="sim">симуляция</Badge>
-            {nextStep > 0 && <div className="hint small">Дальше: {STEPS[nextStep - 1][0]}</div>}
-          </div>
-          <div className="row">
-            <button className="btn" disabled={!!busy || nextStep === 0 || cooldown > 0} onClick={() => call('advance', (a) => a.demoSimulate({ action: 'advance', days: 7 }))}>
-              {busy === 'advance' ? 'Перематываем…' : cooldown > 0 ? `Перемотать через ${cooldown} с` : 'Перемотать время ⏩'}
-            </button>
-            <button className="btn ghost" disabled={!!busy || cooldown > 0} onClick={() => call('reset', (a) => a.demoSimulate({ action: 'reset' }))}>Сначала</button>
-          </div>
+      <div className="live-clock">
+        <div>
+          <span className="muted small">Время демо</span> <b>{timeline ? date(timeline.now) : '…'}</b> <Tag kind="sim">симуляция</Tag>
+          {nextStep > 0 && <div className="muted small">Дальше: {STEPS[nextStep - 1][0]}</div>}
         </div>
-        {notice && <p className="hint small" role="status" style={{ margin: '6px 0 0' }}>{notice}</p>}
+        <div className="row">
+          <button className="btn sm" disabled={!!busy || nextStep === 0 || cooldown > 0} onClick={() => call('advance', (a) => a.demoSimulate({ action: 'advance', days: 7 }))}>
+            {busy === 'advance' ? 'Перематываем…' : cooldown > 0 ? `Перемотать через ${cooldown} с` : 'Перемотать на неделю'}
+          </button>
+          <button className="btn sm secondary" disabled={!!busy || cooldown > 0} onClick={() => call('reset', (a) => a.demoSimulate({ action: 'reset' }))}>
+            Сначала
+          </button>
+        </div>
+        {notice && <p className="muted small" role="status">{notice}</p>}
       </div>
 
-      {STEPS.map(([title, what], i) => {
-        const n = i + 1;
-        const events = byStep(n);
-        return (
-          <section key={n} className="card" aria-label={`Шаг ${n}`} style={isDone(n) ? undefined : { opacity: 0.65 }}>
-            <div className="spread">
-              <h2>{n}. {title}</h2>
-              {isDone(n) ? <Badge kind="ok">✓ выполнено</Badge> : <Badge kind="muted">впереди</Badge>}
-            </div>
-            <p className="hint small">{what}</p>
-
-            {n === 6 && (
-              <div className="row" style={{ margin: '8px 0 12px' }}>
-                <button className="btn" disabled={!!busy || events.length > 0 || cooldown > 0} onClick={connectSecond}>
-                  {busy === 'second' ? 'Подключаем…' : 'Подключить «Родник 19»'}
-                </button>
-                <Link to="/shop/new?preset=water" className="btn ghost">Пройти подключение самому</Link>
-                {connectSec !== null && <Badge kind="ok">готово за {connectSec} с</Badge>}
+      <ol className="live-steps">
+        {STEPS.map(([title, what], i) => {
+          const n = i + 1;
+          const events = byStep(n);
+          return (
+            <li key={n} className={isDone(n) ? 'done' : ''} aria-label={`Шаг ${n}`}>
+              <div className="spread">
+                <h2>
+                  <span className="num">{n}.</span> {title}
+                </h2>
+                {isDone(n) ? <Tag kind="ok" icon="check">выполнено</Tag> : <Tag>впереди</Tag>}
               </div>
-            )}
-
-            {events.length > 0 && (
-              <ul className="timeline">
-                {events.map((e) => (
-                  <li key={e.id} className={`${e.real ? 'real' : ''} ${fresh.has(e.id) ? 'fresh' : ''}`}>
-                    <div className="row" style={{ justifyContent: 'space-between' }}>
-                      <span>{e.title}</span>
-                      {e.real ? <Badge kind="real">реально</Badge> : <Badge kind="sim">симуляция</Badge>}
-                    </div>
-                    <div className="hint small">{dateTime(e.at)} · {ACTOR[e.actor]}</div>
-                    {e.detail && <div className="hint small">{e.detail}</div>}
-                    {e.mcp && (
-                      <div className="mcp">
-                        <b>{e.mcp.tool}</b>({e.mcp.args}) → {e.mcp.status}
-                        {e.mcp.receiptStatus && <> · чек: {e.mcp.receiptStatus}</>}
-                        {e.mcp.id && <span className="hint"> · {e.mcp.id}</span>}
+              <p className="muted small">{what}</p>
+              {n === 6 && (
+                <div className="row" style={{ marginTop: 10 }}>
+                  <button className="btn sm" disabled={!!busy || events.length > 0 || cooldown > 0} onClick={connectSecond}>
+                    {busy === 'second' ? 'Подключаем…' : 'Подключить «Родник 19»'}
+                  </button>
+                  <Link to="/shop/new?preset=water" className="btn sm ghost">Пройти подключение самому</Link>
+                  {connectSec !== null && <Tag kind="ok">готово за {connectSec} с</Tag>}
+                </div>
+              )}
+              {events.length > 0 && (
+                <ul className="live-events">
+                  {events.map((e) => (
+                    <li key={e.id} className={fresh.has(e.id) ? 'rise' : ''}>
+                      <div className="spread">
+                        <span>{e.title}</span>
+                        {e.real ? <Tag kind="ok">реально</Tag> : <Tag kind="sim">симуляция</Tag>}
                       </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        );
-      })}
-
-      <BuyerSandbox />
-
-      <section className="card">
-        <h2>Что здесь настоящее</h2>
-        <ul className="small">
-          <li><b>Реально:</b> вызовы MCP ЮKassa (create_payment, create_invoice, create_refund, get_receipts…), тестовые платежи и чеки в тестовом магазине, ИИ-разбор прайса и ответов.</li>
-          <li><b>Симуляция:</b> ход времени (кнопка «Перемотать»), передача заказа в доставку магазина, склад (заглушка МойСклад), тестовые покупатели.</li>
-          <li>Решения о деньгах (интервалы, бюджеты, суммы) принимает код, а не ИИ: агент не может списать больше поручения и не может придумать сумму.</li>
-        </ul>
-      </section>
+                      <span className="muted small">{dateTime(e.at)} · {ACTOR[e.actor]}</span>
+                      {e.detail && <p className="muted small">{e.detail}</p>}
+                      {e.mcp && (
+                        <code>
+                          {e.mcp.tool}
+                          <span>({e.mcp.args})</span> → {e.mcp.status}
+                          {e.mcp.receiptStatus && <> · чек: {e.mcp.receiptStatus}</>}
+                        </code>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ol>
     </div>
-  );
-}
-
-/** The buyer's «Мои поручения» on local sample data: clicks never touch the server or money. */
-function BuyerSandbox() {
-  const [client, setClient] = useState<Api | null>(null);
-  const [mandates, setMandates] = useState<MandateView[]>([]);
-  useEffect(() => {
-    loadMock().then(async (m) => {
-      setClient(m);
-      setMandates(await m.getMandates());
-    });
-  }, []);
-  return (
-    <section aria-label="Песочница покупателя">
-      <div className="card">
-        <h2>Что видит покупатель</h2>
-        <p className="hint small">
-          Так выглядят «Мои поручения» в Telegram Mini App и в веб-витрине. Это песочница на примерных данных: нажимайте кнопки — ничего не списывается.
-        </p>
-      </div>
-      {client &&
-        mandates.map((m) => (
-          <MandateCard key={m.id} mandate={m} client={client} onChange={(u) => setMandates((l) => l.map((x) => (x.id === u.id ? u : x)))} />
-        ))}
-    </section>
   );
 }
 
@@ -264,16 +188,13 @@ function DemoBuyers() {
   }, []);
   if (!buyers.length) return null;
   return (
-    <section className="card" aria-label="Открыть как покупатель">
-      <h2>Открыть как покупатель</h2>
-      <p className="hint small">Веб-витрина под демо-покупателем: его поручения, сообщения агента и кнопки — без Telegram и без регистрации.</p>
-      <div className="row">
-        {buyers.map((b) => (
-          <a key={b.link} href={b.link} className="btn soft small">
-            {b.name} · {b.shop}
-          </a>
-        ))}
-      </div>
+    <section className="live-buyers" aria-label="Открыть как покупатель">
+      <span className="small"><b>Открыть витрину как покупатель:</b></span>
+      {buyers.map((b) => (
+        <a key={b.link} href={b.link} className="btn sm secondary">
+          {b.name} · {b.shop}
+        </a>
+      ))}
     </section>
   );
 }
