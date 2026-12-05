@@ -1,0 +1,26 @@
+{
+  "cases": [
+    { "titles": ["RC Urinary 2кг", "Роял Канин Уринари S/O 2 кг", "Royal Canin Urinary 2kg"], "same": true, "packSize": { "value": 2, "unit": "kg" } },
+    { "titles": ["Royal Canin Urinary 2 кг", "Royal Canin Urinary 7 кг"], "same": false },
+    { "titles": ["Royal Canin Urinary 2 кг", "Royal Canin Sterilised 2 кг"], "same": false },
+    { "titles": ["Наполнитель Cat's Best Original 10 л", "Кэтс Бест Ориджинал 10л"], "same": true, "packSize": { "value": 10, "unit": "l" } },
+    { "titles": ["Наполнитель Cat's Best 10 л", "Наполнитель Cat's Best 20 л"], "same": false },
+    { "titles": ["Вода Шишкин Лес 19 л", "Шишкин лес вода питьевая 19л"], "same": true, "packSize": { "value": 19, "unit": "l" } },
+    { "titles": ["Шишкин Лес 19 л", "Шишкин Лес 5 л"], "same": false },
+    { "titles": ["Омега-3 60 таб", "Omega-3 60 капсул"], "same": true, "packSize": { "value": 60, "unit": "pcs" } },
+    { "titles": ["Pro Plan Sterilised кролик 1,5 кг", "PP Sterilised кролик 1.5кг"], "same": true, "packSize": { "value": 1.5, "unit": "kg" } },
+    { "titles": ["Pro Plan Sterilised кролик 1,5 кг", "Pro Plan Sterilised лосось 1,5 кг"], "same": false },
+    { "titles": ["Whiskas паучи курица 85 г", "Вискас курица 85г"], "same": true, "packSize": { "value": 85, "unit": "g" } },
+    { "titles": ["Кофе Lavazza Qualita Oro 1 кг зерно", "Лавацца Квалита Оро 1кг"], "same": true, "packSize": { "value": 1, "unit": "kg" } },
+    { "titles": ["Lavazza Qualita Oro 1 кг", "Lavazza Qualita Rossa 1 кг"], "same": false },
+    { "titles": ["Hill's Science Plan Adult 2,5 кг", "Хиллс Сайнс План Эдалт 2.5 кг"], "same": true, "packSize": { "value": 2.5, "unit": "kg" } },
+    { "titles": ["Felix Аппетитные кусочки курица 75 г", "Феликс аппетитные кусочки с курицей 75г"], "same": true },
+    { "titles": ["Наполнитель древесный Fiory 10 л", "Fiory древесный 10 л"], "same": true },
+    { "titles": ["Acana Wild Prairie 2 кг", "Акана Wild Prairie 2кг"], "same": true },
+    { "titles": ["Витамины Солгар Омега 3 60 капс", "Solgar Omega-3 60 caps"], "same": true, "packSize": { "value": 60, "unit": "pcs" } },
+    { "titles": ["Чай Greenfield Earl Grey 100 пак", "Гринфилд Эрл Грей 100 пакетиков"], "same": true },
+    { "titles": ["Sheba ломтики курица в соусе 75г", "Шеба ломтики в соусе с курицей 75 г"], "same": true },
+    { "titles": ["Вода Святой Источник 5 л", "Вода Шишкин Лес 5 л"], "same": false },
+    { "titles": ["Молоко 500 мл"], "same": true, "packSize": { "value": 0.5, "unit": "l" } }
+  ]
+}
