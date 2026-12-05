@@ -23,7 +23,7 @@
 .cab-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .cab-kpis > div { display: flex; flex-direction: column; gap: 2px; padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
 .cab-kpis span { font-size: 13px; font-weight: 600; color: var(--muted); }
-.cab-kpis b { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
+.cab-kpis b { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
 .cab-kpis small { font-size: 12px; }
 .cab-kpis .attn { border-color: var(--warn); }
 
