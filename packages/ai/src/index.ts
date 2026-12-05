@@ -34,7 +34,7 @@ export function createAi(cfg: LlmConfig = {}) {
     apiKey: cfg.apiKey ?? process.env.LLM_API_KEY,
     model: cfg.model ?? process.env.LLM_MODEL,
     fetchImpl: cfg.fetchImpl,
-    timeoutMs: cfg.timeoutMs,
+    timeoutMs: cfg.timeoutMs ?? (Number(process.env.LLM_TIMEOUT_MS) || undefined),
   });
 
   async function run<T>(viaLlm: ((call: NonNullable<typeof llm>) => Promise<T>) | null, fallback: () => T): Promise<AiResult<T>> {
@@ -85,16 +85,18 @@ export function createAi(cfg: LlmConfig = {}) {
           'Покупатель отвечает на напоминание о регулярной доставке. Определи намерение: confirm — согласен, везите как есть; ' +
             'earlier — привезти раньше (закончилось); postpone — позже (ещё есть); skip — пропустить только эту доставку; ' +
             'edit_cart — поменять состав или количество; cancel_mandate — отказаться от регулярных доставок совсем; ' +
-            'refund — вернуть деньги / не привезли / брак; other — вопрос или непонятно. ' +
-            'args: date — новая дата доставки YYYY-MM-DD, если названа (сегодня ' + `${today}, ${weekday(today)}; ` +
-            `запланировано на ${next}, ${weekday(next)}); days — на сколько дней сдвинуть, если сказано относительно; ` +
+            'refund — вернуть деньги / не привезли / брак; other — вопрос, благодарность («спасибо, всё пришло»), просьба связаться или непонятно. ' +
+            'Если покупатель согласен, но меняет состав — edit_cart. Если не будет дома или уезжает — postpone. ' +
+            `args: date — новая дата доставки YYYY-MM-DD, если названа (сегодня ${today}, ${weekday(today)}; запланировано на ${next}, ${weekday(next)}; ` +
+            `календарь: ${Array.from({ length: 14 }, (_, i) => addDays(today, i + 1)).map((d) => `${d} ${weekday(d)}`).join(', ')}); ` +
+            'days — на сколько дней сдвинуть, если сказано относительно; ' +
             'removeItems / addItems — товары (для товаров из корзины пиши название точно как в корзине); qtyChanges — [{"item","qty"}] новое количество или [{"item","delta"}] «ещё N». ' +
             'Формат: {"intent":"...","args":{...}}. Пустые поля не пиши.',
           JSON.stringify({ text, cart: context.items }),
           z.object({
             intent: z.enum(INTENTS),
             args: z.object({
-              days: z.number().int().positive().max(365).optional(),
+              days: z.number().int().optional(),
               date: isoDate.optional(),
               removeItems: z.array(z.string()).optional(),
               addItems: z.array(z.string()).optional(),
@@ -102,17 +104,26 @@ export function createAi(cfg: LlmConfig = {}) {
             }).default({}),
           }),
         );
-        // Dates are arithmetic: code decides direction and the target date.
-        const args: ReplyArgs = { ...out.args };
+        // Dates are arithmetic: the model picks the intent and items, code picks the date and direction.
+        const args: ReplyArgs = { ...out.args, days: out.args?.days ? Math.min(Math.abs(out.args.days), 365) : undefined };
         for (const k of ['removeItems', 'addItems', 'qtyChanges'] as const) if (!args[k]?.length) delete args[k];
-        if (args.date && (out.intent === 'earlier' || out.intent === 'postpone')) {
-          const d = Math.round((Date.parse(args.date) - Date.parse(next)) / 86_400_000);
-          if (d === 0) return { intent: 'confirm', args: { date: args.date } } as ParsedReply;
-          return { intent: d < 0 ? 'earlier' : 'postpone', args: { ...args, days: Math.abs(d) } } as ParsedReply;
-        }
-        if (args.days && !args.date && (out.intent === 'earlier' || out.intent === 'postpone'))
+        const coded = parseReplyFallback(text, context).args;
+        const moves = ['earlier', 'postpone', 'confirm', 'edit_cart'].includes(out.intent);
+        if (moves && coded.date) Object.assign(args, { date: coded.date, days: coded.days });
+        else if (moves && args.days && !args.date && out.intent !== 'confirm' && out.intent !== 'edit_cart')
           args.date = addDays(next, out.intent === 'earlier' ? -args.days : args.days);
-        return { intent: out.intent, args } as ParsedReply;
+        if (!args.days) delete args.days;
+        if (!args.date) return { intent: out.intent, args };
+        const d = Math.round((Date.parse(args.date) - Date.parse(next)) / 86_400_000);
+        if (d === 0) {
+          // «не будет дома в пятницу» names the bad day: keep postpone, drop the date.
+          if (out.intent === 'earlier' || out.intent === 'postpone') delete args.date;
+          delete args.days;
+          return { intent: out.intent, args };
+        }
+        args.days = Math.abs(d);
+        // A new date wins over «confirm» / «edit_cart»: cart edits ride along in args.
+        return { intent: d < 0 ? 'earlier' : 'postpone', args };
       } : null, () => parseReplyFallback(text, context));
     },
 

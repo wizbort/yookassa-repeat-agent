@@ -351,6 +351,167 @@
     {
       "text": "а когда привезёте?",
       "intent": "other"
+    },
+    {
+      "text": "Да, всё как обычно, спасибо",
+      "intent": "confirm",
+      "set": "holdout"
+    },
+    {
+      "text": "давайте, жду в пятницу",
+      "intent": "confirm",
+      "args": {
+        "date": "2026-12-11"
+      },
+      "set": "holdout"
+    },
+    {
+      "text": "Можно как-нибудь пораньше? Кот всё доел",
+      "intent": "earlier",
+      "set": "holdout"
+    },
+    {
+      "text": "лучше к среде",
+      "intent": "earlier",
+      "args": {
+        "date": "2026-12-09"
+      },
+      "set": "holdout"
+    },
+    {
+      "text": "я на даче до следующих выходных, привезите потом",
+      "intent": "postpone",
+      "set": "holdout"
+    },
+    {
+      "text": "сдвиньте на 5 дней",
+      "intent": "postpone",
+      "args": {
+        "days": 5,
+        "date": "2026-12-16"
+      },
+      "set": "holdout"
+    },
+    {
+      "text": "у нас ещё полмешка, не спешите",
+      "intent": "postpone",
+      "set": "holdout"
+    },
+    {
+      "text": "эту доставку не надо, дальше как обычно",
+      "intent": "skip",
+      "set": "holdout"
+    },
+    {
+      "text": "в этот раз пас",
+      "intent": "skip",
+      "set": "holdout"
+    },
+    {
+      "text": "давайте пропустим один раз",
+      "intent": "skip",
+      "set": "holdout"
+    },
+    {
+      "text": "наполнитель в этот раз не кладите",
+      "intent": "edit_cart",
+      "args": {
+        "removeItems": [
+          "Наполнитель Cat's Best Original 10 л"
+        ]
+      },
+      "set": "holdout"
+    },
+    {
+      "text": "вместо одной пачки корма положите две",
+      "intent": "edit_cart",
+      "args": {
+        "qtyChanges": [
+          {
+            "item": "Корм Royal Canin Urinary S/O 2 кг",
+            "qty": 2
+          }
+        ]
+      },
+      "set": "holdout"
+    },
+    {
+      "text": "и лакомств ещё парочку добавьте",
+      "intent": "edit_cart",
+      "set": "holdout"
+    },
+    {
+      "text": "корм больше не берём, остальное оставьте",
+      "intent": "edit_cart",
+      "args": {
+        "removeItems": [
+          "Корм Royal Canin Urinary S/O 2 кг"
+        ]
+      },
+      "set": "holdout"
+    },
+    {
+      "text": "ну ок, только без лакомства в этот раз",
+      "intent": "edit_cart",
+      "args": {
+        "removeItems": [
+          "Лакомство Dreamies с курицей 60 г"
+        ]
+      },
+      "set": "holdout"
+    },
+    {
+      "text": "Всё, заканчиваем с автодоставкой",
+      "intent": "cancel_mandate",
+      "set": "holdout"
+    },
+    {
+      "text": "не хочу больше получать эти заказы",
+      "intent": "cancel_mandate",
+      "set": "holdout"
+    },
+    {
+      "text": "Кот переехал к бабушке, доставки больше не нужны",
+      "intent": "cancel_mandate",
+      "set": "holdout"
+    },
+    {
+      "text": "прошлый раз привезли мятую пачку, хочу вернуть деньги",
+      "intent": "refund",
+      "set": "holdout"
+    },
+    {
+      "text": "мне не доложили лакомство в прошлый раз",
+      "intent": "refund",
+      "set": "holdout"
+    },
+    {
+      "text": "Сколько в итоге спишется?",
+      "intent": "other",
+      "set": "holdout"
+    },
+    {
+      "text": "а можно оплатить наличными?",
+      "intent": "other",
+      "set": "holdout"
+    },
+    {
+      "text": "позвоните мне",
+      "intent": "other",
+      "set": "holdout"
+    },
+    {
+      "text": "давай на 20-е",
+      "intent": "postpone",
+      "args": {
+        "date": "2026-12-20"
+      },
+      "set": "holdout"
+    },
+    {
+      "text": "привози после 15 декабря",
+      "intent": "postpone",
+      "set": "holdout"
     }
   ]
 }

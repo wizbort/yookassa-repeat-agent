@@ -126,6 +126,19 @@ describe('LLM path', () => {
     expect(calls[0]).toMatchObject({ model: 'm', temperature: 0, response_format: { type: 'json_object' } });
   });
 
+  test('a named date turns edit_cart into postpone and keeps the cart edit', async () => {
+    const r = await aiWith({ intent: 'edit_cart', args: { removeItems: ['Наполнитель Fiory 10 л'] } }).ai.parseReply('перенеси на понедельник, без наполнителя', ctx);
+    expect(r.result).toEqual({ intent: 'postpone', args: { date: '2026-12-14', days: 3, removeItems: ['Наполнитель Fiory 10 л'] } });
+  });
+
+  test('accepts a full /chat/completions endpoint and gives up at once on 429', async () => {
+    const urls: string[] = [];
+    const fetchImpl = (async (url: string) => (urls.push(url), new Response('rate limited', { status: 429 }))) as typeof fetch;
+    const ai = createAi({ apiKey: 'k', model: 'm', baseUrl: 'https://proxy.test/v1/chat/completions/', fetchImpl });
+    expect((await ai.parseReply('да', ctx)).source).toBe('fallback');
+    expect(urls).toEqual(['https://proxy.test/v1/chat/completions']);
+  });
+
   test('invalid output is retried once without response_format, then falls back', async () => {
     const { ai, calls } = aiWith({ intent: 'maybe' });
     const r = await ai.parseReply('больше не надо', ctx);

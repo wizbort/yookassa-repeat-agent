@@ -1,26 +1,294 @@
 {
   "cases": [
-    { "titles": ["RC Urinary 2кг", "Роял Канин Уринари S/O 2 кг", "Royal Canin Urinary 2kg"], "same": true, "packSize": { "value": 2, "unit": "kg" } },
-    { "titles": ["Royal Canin Urinary 2 кг", "Royal Canin Urinary 7 кг"], "same": false },
-    { "titles": ["Royal Canin Urinary 2 кг", "Royal Canin Sterilised 2 кг"], "same": false },
-    { "titles": ["Наполнитель Cat's Best Original 10 л", "Кэтс Бест Ориджинал 10л"], "same": true, "packSize": { "value": 10, "unit": "l" } },
-    { "titles": ["Наполнитель Cat's Best 10 л", "Наполнитель Cat's Best 20 л"], "same": false },
-    { "titles": ["Вода Шишкин Лес 19 л", "Шишкин лес вода питьевая 19л"], "same": true, "packSize": { "value": 19, "unit": "l" } },
-    { "titles": ["Шишкин Лес 19 л", "Шишкин Лес 5 л"], "same": false },
-    { "titles": ["Омега-3 60 таб", "Omega-3 60 капсул"], "same": true, "packSize": { "value": 60, "unit": "pcs" } },
-    { "titles": ["Pro Plan Sterilised кролик 1,5 кг", "PP Sterilised кролик 1.5кг"], "same": true, "packSize": { "value": 1.5, "unit": "kg" } },
-    { "titles": ["Pro Plan Sterilised кролик 1,5 кг", "Pro Plan Sterilised лосось 1,5 кг"], "same": false },
-    { "titles": ["Whiskas паучи курица 85 г", "Вискас курица 85г"], "same": true, "packSize": { "value": 85, "unit": "g" } },
-    { "titles": ["Кофе Lavazza Qualita Oro 1 кг зерно", "Лавацца Квалита Оро 1кг"], "same": true, "packSize": { "value": 1, "unit": "kg" } },
-    { "titles": ["Lavazza Qualita Oro 1 кг", "Lavazza Qualita Rossa 1 кг"], "same": false },
-    { "titles": ["Hill's Science Plan Adult 2,5 кг", "Хиллс Сайнс План Эдалт 2.5 кг"], "same": true, "packSize": { "value": 2.5, "unit": "kg" } },
-    { "titles": ["Felix Аппетитные кусочки курица 75 г", "Феликс аппетитные кусочки с курицей 75г"], "same": true },
-    { "titles": ["Наполнитель древесный Fiory 10 л", "Fiory древесный 10 л"], "same": true },
-    { "titles": ["Acana Wild Prairie 2 кг", "Акана Wild Prairie 2кг"], "same": true },
-    { "titles": ["Витамины Солгар Омега 3 60 капс", "Solgar Omega-3 60 caps"], "same": true, "packSize": { "value": 60, "unit": "pcs" } },
-    { "titles": ["Чай Greenfield Earl Grey 100 пак", "Гринфилд Эрл Грей 100 пакетиков"], "same": true },
-    { "titles": ["Sheba ломтики курица в соусе 75г", "Шеба ломтики в соусе с курицей 75 г"], "same": true },
-    { "titles": ["Вода Святой Источник 5 л", "Вода Шишкин Лес 5 л"], "same": false },
-    { "titles": ["Молоко 500 мл"], "same": true, "packSize": { "value": 0.5, "unit": "l" } }
+    {
+      "titles": [
+        "RC Urinary 2кг",
+        "Роял Канин Уринари S/O 2 кг",
+        "Royal Canin Urinary 2kg"
+      ],
+      "same": true,
+      "packSize": {
+        "value": 2,
+        "unit": "kg"
+      }
+    },
+    {
+      "titles": [
+        "Royal Canin Urinary 2 кг",
+        "Royal Canin Urinary 7 кг"
+      ],
+      "same": false
+    },
+    {
+      "titles": [
+        "Royal Canin Urinary 2 кг",
+        "Royal Canin Sterilised 2 кг"
+      ],
+      "same": false
+    },
+    {
+      "titles": [
+        "Наполнитель Cat's Best Original 10 л",
+        "Кэтс Бест Ориджинал 10л"
+      ],
+      "same": true,
+      "packSize": {
+        "value": 10,
+        "unit": "l"
+      }
+    },
+    {
+      "titles": [
+        "Наполнитель Cat's Best 10 л",
+        "Наполнитель Cat's Best 20 л"
+      ],
+      "same": false
+    },
+    {
+      "titles": [
+        "Вода Шишкин Лес 19 л",
+        "Шишкин лес вода питьевая 19л"
+      ],
+      "same": true,
+      "packSize": {
+        "value": 19,
+        "unit": "l"
+      }
+    },
+    {
+      "titles": [
+        "Шишкин Лес 19 л",
+        "Шишкин Лес 5 л"
+      ],
+      "same": false
+    },
+    {
+      "titles": [
+        "Омега-3 60 капсул",
+        "Omega-3 60 caps"
+      ],
+      "same": true,
+      "packSize": {
+        "value": 60,
+        "unit": "pcs"
+      }
+    },
+    {
+      "titles": [
+        "Pro Plan Sterilised кролик 1,5 кг",
+        "PP Sterilised кролик 1.5кг"
+      ],
+      "same": true,
+      "packSize": {
+        "value": 1.5,
+        "unit": "kg"
+      }
+    },
+    {
+      "titles": [
+        "Pro Plan Sterilised кролик 1,5 кг",
+        "Pro Plan Sterilised лосось 1,5 кг"
+      ],
+      "same": false
+    },
+    {
+      "titles": [
+        "Whiskas паучи курица 85 г",
+        "Вискас курица 85г"
+      ],
+      "same": true,
+      "packSize": {
+        "value": 85,
+        "unit": "g"
+      }
+    },
+    {
+      "titles": [
+        "Кофе Lavazza Qualita Oro 1 кг зерно",
+        "Лавацца Квалита Оро 1кг"
+      ],
+      "same": true,
+      "packSize": {
+        "value": 1,
+        "unit": "kg"
+      }
+    },
+    {
+      "titles": [
+        "Lavazza Qualita Oro 1 кг",
+        "Lavazza Qualita Rossa 1 кг"
+      ],
+      "same": false
+    },
+    {
+      "titles": [
+        "Hill's Science Plan Adult 2,5 кг",
+        "Хиллс Сайнс План Эдалт 2.5 кг"
+      ],
+      "same": true,
+      "packSize": {
+        "value": 2.5,
+        "unit": "kg"
+      }
+    },
+    {
+      "titles": [
+        "Felix Аппетитные кусочки курица 75 г",
+        "Феликс аппетитные кусочки с курицей 75г"
+      ],
+      "same": true
+    },
+    {
+      "titles": [
+        "Наполнитель древесный Fiory 10 л",
+        "Fiory древесный 10 л"
+      ],
+      "same": true
+    },
+    {
+      "titles": [
+        "Acana Wild Prairie 2 кг",
+        "Акана Wild Prairie 2кг"
+      ],
+      "same": true
+    },
+    {
+      "titles": [
+        "Витамины Солгар Омега 3 60 капс",
+        "Solgar Omega-3 60 caps"
+      ],
+      "same": true,
+      "packSize": {
+        "value": 60,
+        "unit": "pcs"
+      }
+    },
+    {
+      "titles": [
+        "Чай Greenfield Earl Grey 100 пак",
+        "Гринфилд Эрл Грей 100 пакетиков"
+      ],
+      "same": true
+    },
+    {
+      "titles": [
+        "Sheba ломтики курица в соусе 75г",
+        "Шеба ломтики в соусе с курицей 75 г"
+      ],
+      "same": true
+    },
+    {
+      "titles": [
+        "Вода Святой Источник 5 л",
+        "Вода Шишкин Лес 5 л"
+      ],
+      "same": false
+    },
+    {
+      "titles": [
+        "Молоко 500 мл"
+      ],
+      "same": true,
+      "packSize": {
+        "value": 0.5,
+        "unit": "l"
+      }
+    },
+    {
+      "titles": [
+        "Пурина Про План Стерилайзд Кролик 1,5 кг",
+        "Purina Pro Plan Sterilised Rabbit 1.5kg"
+      ],
+      "same": true,
+      "set": "holdout"
+    },
+    {
+      "titles": [
+        "Вода Святой Источник 19л",
+        "Svyatoy Istochnik вода негазированная 19 л"
+      ],
+      "same": true,
+      "set": "holdout"
+    },
+    {
+      "titles": [
+        "Кофе Жокей Классический молотый 250 г",
+        "Jockey Classic ground 250g"
+      ],
+      "same": true,
+      "set": "holdout"
+    },
+    {
+      "titles": [
+        "Royal Canin Kitten 2 кг",
+        "Роял Канин Киттен 2кг"
+      ],
+      "same": true,
+      "set": "holdout"
+    },
+    {
+      "titles": [
+        "Royal Canin Kitten 2 кг",
+        "Royal Canin Mother & Babycat 2 кг"
+      ],
+      "same": false,
+      "set": "holdout"
+    },
+    {
+      "titles": [
+        "Whiskas с говядиной 85 г",
+        "Whiskas с курицей 85 г"
+      ],
+      "same": false,
+      "set": "holdout"
+    },
+    {
+      "titles": [
+        "Cat Chow курица 1,5 кг",
+        "Кэт Чау с курицей 1.5 кг"
+      ],
+      "same": true,
+      "set": "holdout"
+    },
+    {
+      "titles": [
+        "Brit Premium Sterilised 2 кг",
+        "Brit Premium Adult 2 кг"
+      ],
+      "same": false,
+      "set": "holdout"
+    },
+    {
+      "titles": [
+        "Мираторг Winner 400 г лосось",
+        "Winner (Мираторг) лосось 400г"
+      ],
+      "same": true,
+      "set": "holdout"
+    },
+    {
+      "titles": [
+        "Felix Двойная вкуснятина 85 г",
+        "Felix Double Delicious 85g"
+      ],
+      "same": true,
+      "set": "holdout"
+    },
+    {
+      "titles": [
+        "Чистый кот 5 кг комкующийся",
+        "Наполнитель Чистый Кот комкующийся 5кг"
+      ],
+      "same": true,
+      "set": "holdout"
+    },
+    {
+      "titles": [
+        "Сухой корм Acana Pacifica 2 кг",
+        "Влажный корм Acana Pacifica 85 г"
+      ],
+      "same": false,
+      "set": "holdout"
+    }
   ]
 }
