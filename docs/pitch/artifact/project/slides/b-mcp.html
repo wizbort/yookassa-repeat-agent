@@ -1,13 +1,13 @@
 <section id="b-mcp">
-<p class="eyebrow">Запасной слайд · зачем MCP</p>
-<h2>MCP — там, где нужен агент</h2>
-<div class="col" style="gap:22px">
-<div class="stat"><p class="num" style="width:70px;font-size:40px">1</p><p class="body"><b>Мягкие критерии.</b> «Привезите раньше», «без наполнителя», «больше не надо» — агент сам выбирает инструмент: перенос, правка корзины, счёт сверх бюджета, возврат, проверка чека.</p></div>
-<div class="stat"><p class="num" style="width:70px;font-size:40px">2</p><p class="body"><b>Мягкий поиск по истории</b> — то, для чего ЮKassa советует MCP: «кто давно не брал корм», «один товар под разными названиями в чеках».</p></div>
-<div class="stat"><p class="num" style="width:70px;font-size:40px">3</p><p class="body"><b>Подключение без разработки</b> — суть трека 2: тестовому магазину достаточно MCP-токена, без интеграции с API.</p></div>
-<div class="stat"><p class="num" style="width:70px;font-size:40px">4</p><p class="body"><b>Открытость агентам покупателей:</b> наш MCP поверх MCP ЮKassa — GigaAgent, Claude, ChatGPT, плагин Алисы AI.</p></div>
-<div class="stat"><p class="num" style="width:70px;font-size:40px">5</p><p class="body"><b>Безопасность:</b> деньги считает код, списание подтверждает человек — модель не может «придумать сумму».</p></div>
+<p class="eyebrow">Запасной · зачем MCP</p>
+<h2>MCP нужен там, где решает агент</h2>
+<div class="stage" style="gap:0">
+<div class="line"><p class="who" style="font-size:32px;width:520px">Мягкие критерии</p><p class="what" style="font-size:28px">«привезите раньше, без наполнителя» → агент сам выбирает инструмент</p></div>
+<div class="line"><p class="who" style="font-size:32px;width:520px">Мягкий поиск по чекам</p><p class="what" style="font-size:28px">«кто давно не брал корм», один товар под разными названиями</p></div>
+<div class="line"><p class="who" style="font-size:32px;width:520px">Без разработки</p><p class="what" style="font-size:28px">магазину хватает MCP-токена — суть трека 2</p></div>
+<div class="line"><p class="who" style="font-size:32px;width:520px">Агенты покупателей</p><p class="what" style="font-size:28px">наш MCP поверх MCP ЮKassa: GigaAgent, Claude, Алиса</p></div>
+<div class="line" style="border-bottom:2px solid #E2E0DA"><p class="who" style="font-size:32px;width:520px">Безопасность</p><p class="what" style="font-size:28px">суммы считает код, списание подтверждает человек</p></div>
 </div>
-<div class="foot"><p class="src">Используем все 9 инструментов MCP ЮKassa — роль каждого в заметках</p><p class="src">14</p></div>
-<aside>Ответ на «плановые списания — детерминированный код, зачем MCP?». Детерминированная часть живёт в наших правилах, но вызовы ЮKassa всё равно идут через инструменты MCP. Роль каждого инструмента: create_payment — первый заказ с сохранением способа оплаты и повторные списания с чеком; get_payment/get_payments — статусы и сверка бюджета; create_invoice/get_invoice — заказ сверх бюджета; create_refund/get_refund/get_refunds — возврат при отмене или недовозе; get_receipts — позиции чеков для расчёта расхода и проверка чека. Боевому магазину нужны чеки, возвраты и повторные списания в боевом MCP и включение повторных списаний менеджером ЮKassa.</aside>
+<div class="foot"><img src="/_blob/5d3c3512dd545ff2c785f3cdb4376ccc" alt="Регуляр"><p class="src">Используем все 9 инструментов MCP ЮKassa — роль каждого в заметках · 15</p></div>
+<aside>Ответ на «плановые списания — детерминированный код, зачем MCP?». Детерминированная часть живёт в наших правилах, но вызовы ЮKassa всё равно идут через инструменты MCP, а выбор действия по свободному ответу и мягкий поиск по истории — то, для чего ЮKassa на открытии советовала MCP. Роль инструментов: create_payment — первый заказ с сохранением способа оплаты и повторные списания с чеком; get_payment/get_payments — статусы и сверка бюджета; create_invoice/get_invoice — заказ сверх бюджета; create_refund/get_refund/get_refunds — возврат при отмене или недовозе; get_receipts — позиции чеков для расчёта расхода и проверка чека. Боевому магазину нужны чеки, возвраты и повторные списания в боевом MCP.</aside>
 </section>
