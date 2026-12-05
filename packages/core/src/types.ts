@@ -90,6 +90,8 @@ export interface Mandate {
   autoConfirm: boolean;
   nextOrderAt: IsoDate | null;
   createdAt: IsoDate;
+  /** Days one delivery lasts (from buildOffer, adjusted by buyer answers). Optional for older rows. */
+  intervalDays?: number;
 }
 
 export interface ConsumptionEstimate {
@@ -128,7 +130,24 @@ export interface Order {
   invoiceId: string | null;
   refundId: string | null;
   receiptStatus: 'pending' | 'succeeded' | 'canceled' | null;
+  /** Reminders left without an answer; the second silence skips the cycle. */
+  missedReminders?: number;
 }
+
+/** Events accepted by the order state machine (`transition`). */
+export type OrderEvent =
+  | 'remind'
+  | 'confirm'
+  | 'stock_confirm'
+  | 'pay'
+  | 'invoice'
+  | 'fail'
+  | 'ship'
+  | 'deliver'
+  | 'reschedule'
+  | 'skip'
+  | 'cancel'
+  | 'refund';
 
 export type ReminderAction = 'confirm' | 'earlier' | 'postpone' | 'skip' | 'edit_cart' | 'cancel_mandate';
 
@@ -142,4 +161,6 @@ export interface EventLog {
 
 export type ChargeDecision =
   | { kind: 'charge_saved_method'; total: Kopecks }
-  | { kind: 'invoice'; total: Kopecks; reason: 'over_order_budget' | 'over_month_budget' | 'new_item' | 'no_saved_method' };
+  | { kind: 'invoice'; total: Kopecks; reason: 'over_order_budget' | 'over_month_budget' | 'new_item' | 'no_saved_method' }
+  /** Nothing to do yet: no charge and no invoice. */
+  | { kind: 'hold'; total: Kopecks; reason: 'not_confirmed' | 'mandate_inactive' };
