@@ -22,14 +22,14 @@ function setup(mandate: MandateView = active()) {
 
 describe('MandateCard reminder actions', () => {
   it.each([
-    [/^Подтвердить 5\s470\s₽$/, 'confirm'],
+    [/^Подтвердить 4\s770\s₽$/, 'confirm'],
     ['Раньше', 'earlier'],
     ['Пропустить', 'skip'],
   ])('%s sends %s for the next order', async (label, action) => {
     const { client, onChange } = setup();
     fireEvent.click(screen.getByRole('button', { name: label }));
     await waitFor(() => expect(client.orderAction).toHaveBeenCalledWith('order_next_anna', action, undefined));
-    expect(await screen.findByRole('status')).toHaveProperty('textContent', 'Готово от агента');
+    expect((await screen.findByRole('status')).textContent?.replace(/\u00a0/g, ' ')).toBe('Готово от агента');
     expect(onChange).toHaveBeenCalled();
   });
 
@@ -42,7 +42,8 @@ describe('MandateCard reminder actions', () => {
 
   it('«Отменить» needs a second confirmation before cancelling the mandate', async () => {
     const { client } = setup();
-    fireEvent.click(screen.getByRole('button', { name: 'Отменить поручение' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ещё' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Отменить поручение' }));
     expect(client.mandate).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Да, отменить' }));
     await waitFor(() => expect(client.mandate).toHaveBeenCalledWith('mandate_hvost_anna', 'cancel'));
@@ -50,14 +51,15 @@ describe('MandateCard reminder actions', () => {
 
   it('«Поправить корзину» saves edited quantities', async () => {
     const { client } = setup();
-    fireEvent.click(screen.getByRole('button', { name: 'Поправить корзину' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ещё' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Поправить корзину' }));
     fireEvent.click(screen.getByRole('button', { name: /Больше: Наполнитель/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
     await waitFor(() =>
       expect(client.mandate).toHaveBeenCalledWith('mandate_hvost_anna', 'edit', {
         items: [
-          { productId: 'shop_hvost_LT-10', qty: 3 },
-          { productId: 'shop_hvost_CF-4', qty: 1 },
+          { productId: 'shop_hvost_RC-URI-2', qty: 1 },
+          { productId: 'shop_hvost_LITTER-10', qty: 3 },
         ],
       }),
     );
@@ -75,8 +77,8 @@ describe('budget display', () => {
     setup();
     const text = screen.getByTestId('budget').textContent!;
     expect(text).toContain(`до ${rub(600000)} за раз`);
-    expect(text).toContain(`${rub(1000000)} в месяц`);
-    expect(text).toContain(`списано ${rub(0)} из ${rub(1000000)}`);
+    expect(text).toContain(`${rub(1200000)} в месяц`);
+    expect(text).toContain(`списано ${rub(0)} из ${rub(1200000)}`);
     expect(text).not.toContain('выходит за бюджет');
   });
 
@@ -86,7 +88,7 @@ describe('budget display', () => {
   });
 
   it('warns when the month budget would be exceeded', () => {
-    setup({ ...active(), monthSpent: 800000 });
+    setup({ ...active(), monthSpent: 800000 }); // 8 000 + 4 770 > 12 000
     expect(screen.getByTestId('budget').textContent).toContain('выходит за бюджет');
   });
 });

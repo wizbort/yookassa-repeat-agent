@@ -2,6 +2,7 @@ import { StrictMode, Suspense, lazy, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { initTelegram, tg } from './telegram';
 import { auth } from './api';
+import { Toaster } from './ui';
 import '@fontsource-variable/manrope';
 import './styles.css';
 
@@ -34,7 +35,12 @@ function App() {
   // Mini App entry: the bot opens the root with start_param = invite code.
   else if (tg?.initDataUnsafe.start_param) page = <Storefront inviteCode={tg.initDataUnsafe.start_param} />;
   else page = <Home />;
-  return <Suspense fallback={<div className="loading">Загружаем…</div>}>{page}</Suspense>;
+  return (
+    <>
+      <Suspense fallback={<div className="loading" aria-busy="true" />}>{page}</Suspense>
+      <Toaster />
+    </>
+  );
 }
 
 initTelegram();

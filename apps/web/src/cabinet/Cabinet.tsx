@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ApiError, api, auth, isMock, withDemoFallback, type Dashboard, type OrderView } from '../api';
 import { date, dateTime, days, rub } from '../format';
 import { ErrorBox, Icon, Link, Logo, Tag, useLoad, type IconName, type TagKind } from '../ui';
@@ -171,8 +171,8 @@ function CabinetView({ shopId, demo, onUnauthorized }: { shopId: string; demo: b
         <div className="cab-grid">
           <section className="panel">
             <div className="panel-head">
-              <h2>Прогноз выручки по поручениям</h2>
-              <span className="muted">по дням, 30 дней</span>
+              <h2>Выручка по поручениям</h2>
+              <span className="muted">нарастающим итогом, 30 дней</span>
             </div>
             <ForecastChart data={d.forecast} />
             <p className="muted small">Поручения известны заранее, поэтому прогноз — сумма запланированных заказов, а не догадка.</p>
@@ -346,22 +346,36 @@ function OrdersTable({ orders }: { orders: OrderView[] }) {
   );
 }
 
+/** Revenue from mandates, cumulative: sparse orders read as a clear climb, not three thin bars. */
 function ForecastChart({ data }: { data: Dashboard['forecast'] }) {
-  const rows = data.map((f) => ({ day: date(f.date), revenue: f.revenue / 100, orders: f.orders }));
+  let sum = 0;
+  const rows = data.map((f) => {
+    sum += f.revenue;
+    return { day: date(f.date), cum: sum / 100, today: f.revenue / 100, orders: f.orders };
+  });
   return (
-    <div className="chart" role="img" aria-label={`Прогноз выручки по дням на 30 дней`}>
+    <div className="chart" role="img" aria-label={`Выручка по поручениям за 30 дней нарастающим итогом: ${rub(sum)}`}>
       <ResponsiveContainer>
-        <BarChart data={rows} margin={{ top: 8, right: 0, left: 0, bottom: 0 }}>
+        <AreaChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--line)" />
-          <XAxis dataKey="day" tick={{ fill: 'var(--muted)', fontSize: 11 }} tickLine={false} axisLine={false} interval={6} />
-          <YAxis tick={{ fill: 'var(--muted)', fontSize: 11 }} tickLine={false} axisLine={false} width={64} tickFormatter={(v: number) => (v >= 1000 ? `${Math.round(v / 1000)} тыс ₽` : `${v} ₽`)} />
-          <Tooltip
-            contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 10, color: 'var(--text)', fontFamily: 'var(--font)' }}
-            formatter={(v: number, _n, item) => [`${rub(v * 100)} · ${item.payload?.orders ?? 0} зак.`, 'Выручка']}
-            cursor={{ fill: 'var(--surface-2)' }}
+          <XAxis dataKey="day" tick={{ fill: 'var(--muted)', fontSize: 12 }} tickLine={false} axisLine={false} interval={6} />
+          <YAxis
+            tick={{ fill: 'var(--muted)', fontSize: 12 }}
+            tickLine={false}
+            axisLine={false}
+            width={72}
+            tickFormatter={(v: number) => (v >= 1000 ? `${Math.round(v / 1000)}\u00a0тыс\u00a0₽` : `${v}\u00a0₽`)}
           />
-          <Bar dataKey="revenue" fill="var(--primary)" radius={[4, 4, 0, 0]} maxBarSize={16} isAnimationActive={false} />
-        </BarChart>
+          <Tooltip
+            contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 10, color: 'var(--text)', fontFamily: 'var(--font)', fontSize: 13 }}
+            formatter={(v: number, _n, item) => {
+              const p = item.payload as { today: number; orders: number } | undefined;
+              return [p && p.orders ? `${rub(v * 100)} · сегодня +${rub(p.today * 100)}` : rub(v * 100), 'Нарастающим итогом'];
+            }}
+            cursor={{ stroke: 'var(--line-strong)' }}
+          />
+          <Area type="stepAfter" dataKey="cum" stroke="var(--primary)" strokeWidth={2} fill="var(--primary)" fillOpacity={0.08} isAnimationActive={false} activeDot={{ r: 4, strokeWidth: 2, stroke: 'var(--surface)' }} />
+        </AreaChart>
       </ResponsiveContainer>
     </div>
   );

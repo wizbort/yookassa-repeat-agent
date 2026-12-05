@@ -24,10 +24,10 @@ export const SHOPS: ShopPublic[] = [
     category: 'water',
     taxSystemCode: 2,
     vatCode: 1,
-    inviteCode: 'rodnik19',
+    inviteCode: 'rodnik',
     stockMode: 'manual',
     createdAt: iso(DEMO_START - 2 * DAY),
-    inviteUrl: 'https://t.me/regulyar_bot?start=rodnik19',
+    inviteUrl: 'https://t.me/regulyar_bot?start=rodnik',
   },
 ];
 
@@ -45,25 +45,23 @@ const mk = (shopId: string, rows: P[]): Product[] =>
     category,
   }));
 
+// Same catalogue and prices as the server seed (apps/server/src/seed.ts).
 export const PRODUCTS: Product[] = [
   ...mk('shop_hvost', [
-    ['LT-10', 'Наполнитель комкующийся бентонитовый, 10 л', 'litter-bentonite', { value: 10, unit: 'l' }, 890, 'Наполнители'],
-    ['LT-W8', 'Наполнитель древесный, 8 кг', 'litter-wood', { value: 8, unit: 'kg' }, 640, 'Наполнители'],
-    ['CF-2', 'Сухой корм для кошек, индейка, 2 кг', 'cat-dry-turkey', { value: 2, unit: 'kg' }, 1950, 'Корм для кошек', false],
-    ['CF-4', 'Сухой корм для кошек, индейка, 4 кг', 'cat-dry-turkey', { value: 4, unit: 'kg' }, 3690, 'Корм для кошек'],
-    ['CW-85', 'Влажный корм, курица в соусе, 85 г', 'cat-wet-chicken', { value: 85, unit: 'g' }, 62, 'Корм для кошек'],
-    ['VD-15', 'Ветдиета Urinary для кошек, 1,5 кг', 'cat-vet-urinary', { value: 1.5, unit: 'kg' }, 2480, 'Ветдиеты'],
-    ['DF-12', 'Корм для собак средних пород, ягнёнок, 12 кг', 'dog-dry-lamb', { value: 12, unit: 'kg' }, 5890, 'Корм для собак'],
-    ['DT-90', 'Лакомство для собак, говяжьи палочки, 90 г', 'dog-treat-beef', { value: 90, unit: 'g' }, 290, 'Лакомства'],
-    ['PD-30', 'Пелёнки впитывающие 60×60, 30 шт', 'pads-60', { value: 30, unit: 'pcs' }, 790, 'Гигиена'],
-    ['SH-1', 'Шампунь для собак гипоаллергенный, 250 мл', 'dog-shampoo', null, 450, 'Гигиена'],
-    ['TS-1', 'Когтеточка-столбик, 60 см', 'scratcher', null, 1290, 'Аксессуары'],
+    ['RC-URI-2', 'Royal Canin Urinary S/O, 2 кг', 'rc-urinary', { value: 2, unit: 'kg' }, 2990, 'Корм для кошек'],
+    ['RC-URI-4', 'Royal Canin Urinary S/O, 4 кг', 'rc-urinary', { value: 4, unit: 'kg' }, 5490, 'Корм для кошек'],
+    ['LITTER-10', 'Наполнитель комкующийся, 10 л', 'litter-clump', { value: 10, unit: 'l' }, 890, 'Наполнители'],
+    ['PP-MED-3', 'Purina Pro Plan Medium Adult, 3 кг', 'proplan-medium', { value: 3, unit: 'kg' }, 2550, 'Корм для собак'],
+    ['DOG-12', 'Корм для собак средних пород, 12 кг', 'dog-medium', { value: 12, unit: 'kg' }, 6900, 'Корм для собак', false],
+    ['DOG-15', 'Корм для собак средних пород, 15 кг', 'dog-medium', { value: 15, unit: 'kg' }, 8490, 'Корм для собак'],
+    ['DENT-7', 'Лакомство дентальное, 7 шт', 'dental-treat', { value: 7, unit: 'pcs' }, 390, 'Лакомства'],
+    ['TOY-MOUSE', 'Игрушка-мышь с кошачьей мятой', 'toy-mouse', null, 250, 'Игрушки'],
   ]),
   ...mk('shop_rodnik', [
-    ['W19', 'Вода питьевая «Родник», 19 л', 'water-19', { value: 19, unit: 'l' }, 390, 'Вода'],
-    ['W5', 'Вода питьевая «Родник», 5 л × 2', 'water-5', { value: 10, unit: 'l' }, 260, 'Вода'],
-    ['PM', 'Помпа механическая для бутыли', 'pump', null, 490, 'Оборудование'],
-    ['CUP', 'Стаканчики бумажные, 100 шт', 'cups', { value: 100, unit: 'pcs' }, 210, 'Расходники'],
+    ['W-19', 'Вода питьевая, 19 л', 'water-19', { value: 19, unit: 'l' }, 410, 'Вода'],
+    ['W-5', 'Вода питьевая, 5 л', 'water-5', { value: 5, unit: 'l' }, 190, 'Вода'],
+    ['PUMP', 'Помпа механическая', 'pump', null, 450, 'Аксессуары'],
+    ['CUPS', 'Стаканчики, 100 шт', 'cups', { value: 100, unit: 'pcs' }, 150, 'Аксессуары'],
   ]),
 ];
 
@@ -81,7 +79,7 @@ const item = (id: string, qty: number) => {
 };
 
 export function initialMandates(): MandateView[] {
-  const hvostItems = [item('shop_hvost_LT-10', 2), item('shop_hvost_CF-4', 1)];
+  const hvostItems = [item('shop_hvost_RC-URI-2', 1), item('shop_hvost_LITTER-10', 2)];
   const hvostTotal = hvostItems.reduce((s, i) => s + i.price * i.qty, 0);
   return [
     {
@@ -91,18 +89,18 @@ export function initialMandates(): MandateView[] {
       shop: { id: 'shop_hvost', name: 'Хвост и Миска' },
       items: hvostItems,
       budgetPerOrder: rub(6000),
-      budgetPerMonth: rub(10000),
+      budgetPerMonth: rub(12000),
       paymentMethodId: 'pm_card_4477',
       status: 'active',
       autoConfirm: false,
       nextOrderAt: iso(DEMO_START + 3 * DAY),
-      createdAt: iso(DEMO_START - 4 * DAY),
+      createdAt: iso(DEMO_START - 25 * DAY),
       estimate: {
-        intervalDays: 21,
-        basedOn: 2,
-        confidence: 0.72,
+        intervalDays: 28,
+        basedOn: 4,
+        confidence: 0.78,
         explanation:
-          'Вы брали наполнитель 15 ноября и 6 декабря — по 2 пакета по 10 л. Получается около 0,95 л в день: двух пакетов хватает примерно на 21 день. Корма 4 кг хватает на тот же срок. Привозим за 2 дня до того, как закончится.',
+          'Urinary 2 кг у вас уходит примерно за 4 недели: 4 покупки с сентября, один раз сразу 2 пачки. Наполнителя — 2 пакета на тот же срок. Привозим за 2 дня до того, как закончится.',
       },
       nextOrder: { id: 'order_next_anna', total: hvostTotal, status: 'reminded', scheduledFor: iso(DEMO_START + 3 * DAY) },
       monthSpent: 0,
@@ -112,8 +110,8 @@ export function initialMandates(): MandateView[] {
       shopId: 'shop_rodnik',
       buyerId: BUYER.id,
       shop: { id: 'shop_rodnik', name: 'Родник 19' },
-      items: [item('shop_rodnik_W19', 2)],
-      budgetPerOrder: rub(1500),
+      items: [item('shop_rodnik_W-19', 2)],
+      budgetPerOrder: rub(1000),
       budgetPerMonth: rub(3000),
       paymentMethodId: 'pm_card_4477',
       status: 'proposed',
@@ -121,11 +119,11 @@ export function initialMandates(): MandateView[] {
       nextOrderAt: iso(DEMO_START + 9 * DAY),
       createdAt: iso(DEMO_START - 1 * DAY),
       estimate: {
-        intervalDays: 12,
-        basedOn: 2,
-        confidence: 0.6,
+        intervalDays: 14,
+        basedOn: 4,
+        confidence: 0.7,
         explanation:
-          'Две бутыли по 19 л у вас уходят примерно за 12 дней (покупки 12 и 24 ноября). Предлагаем привозить 2 бутыли каждые ~12 дней, пока вода ещё есть.',
+          'Две бутыли по 19 л у вас уходят примерно за 2 недели: 4 заказа с октября. Предлагаем привозить 2 бутыли каждые 14 дней, пока вода ещё есть.',
       },
       nextOrder: null,
       monthSpent: 0,
@@ -133,7 +131,7 @@ export function initialMandates(): MandateView[] {
   ];
 }
 
-export const BUYER_NAMES = ['Анна К.', 'Михаил С.', 'Ольга П.', 'Дмитрий Л.', 'Екатерина В.', 'Сергей Н.', 'Ирина Б.', 'Алексей Г.'];
+
 
 /** Payment ids in YooKassa format; created by the seed script against the test shop. */
 const pid = (n: number) => `2ec1a4b${n}-000f-5000-8000-1c6e3b0a9f2${n}`;

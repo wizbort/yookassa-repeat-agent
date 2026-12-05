@@ -41,10 +41,14 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
 
 export function ErrorBox({ error, onRetry }: { error: string; onRetry?: () => void }) {
   return (
-    <div className="panel tight" role="alert" style={{ borderColor: 'var(--bad)' }}>
+    <div className="state-box" role="alert">
+      <span className="state-ico err">
+        <Icon name="x" size={20} />
+      </span>
+      <b>Не получилось загрузить</b>
       <p>{error}</p>
       {onRetry && (
-        <button className="btn sm secondary" style={{ marginTop: 10 }} onClick={onRetry}>
+        <button className="btn sm secondary" onClick={onRetry}>
           Повторить
         </button>
       )}
@@ -150,4 +154,83 @@ export function Ticker({ value, format = String }: { value: number; format?: (n:
 /** Placeholder block while data loads; sized like the content it stands for. */
 export function Skeleton({ h = 16, w = '100%', r = 8 }: { h?: number; w?: number | string; r?: number }) {
   return <span className="skel" style={{ height: h, width: w, borderRadius: r }} aria-hidden />;
+}
+
+/** «Ещё» menu: a small popover with menu semantics (Esc, outside click, ↑/↓). */
+export function Menu({ label, items }: { label: string; items: { label: string; onSelect: () => void; danger?: boolean; disabled?: boolean }[] }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    root.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    const onDown = (e: MouseEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
+    addEventListener('mousedown', onDown);
+    return () => removeEventListener('mousedown', onDown);
+  }, [open]);
+  const onKey = (e: React.KeyboardEvent) => {
+    const list = [...(root.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [])];
+    const at = list.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === 'Escape') {
+      setOpen(false);
+      root.current?.querySelector<HTMLButtonElement>('[aria-haspopup]')?.focus();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      list[(at + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length]?.focus();
+    }
+  };
+  return (
+    <div className="menu" ref={root} onKeyDown={onKey}>
+      <button className="menu-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {label}
+      </button>
+      {open && (
+        <div className="menu-pop" role="menu">
+          {items.map((it) => (
+            <button
+              key={it.label}
+              role="menuitem"
+              className={it.danger ? 'danger' : ''}
+              disabled={it.disabled}
+              onClick={() => {
+                setOpen(false);
+                it.onSelect();
+              }}
+            >
+              {it.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Toasts: one live region, newest on top, 3 s each.
+type ToastItem = { id: number; text: string };
+let pushToast: ((t: string) => void) | null = null;
+export const toast = (text: string) => pushToast?.(text);
+
+export function Toaster() {
+  const [items, setItems] = useState<ToastItem[]>([]);
+  useEffect(() => {
+    let seq = 0;
+    pushToast = (text) => {
+      const id = ++seq;
+      setItems((l) => [...l.slice(-2), { id, text }]);
+      setTimeout(() => setItems((l) => l.filter((x) => x.id !== id)), 3000);
+    };
+    return () => {
+      pushToast = null;
+    };
+  }, []);
+  return (
+    <div className="toaster" role="status" aria-live="polite">
+      {items.map((t) => (
+        <div key={t.id} className="toast-item">
+          <Icon name="check" size={16} />
+          {t.text}
+        </div>
+      ))}
+    </div>
+  );
 }

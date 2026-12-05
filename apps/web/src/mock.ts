@@ -1,9 +1,8 @@
 // In-memory implementation of Api for VITE_MOCK=1 and the offline /demo fallback.
-import type { Api, CatalogResult, DemoEvent, DemoTimeline, InboxMessage, MandateView, Order, OrderAction, OrderView, Product, RawRow, ShopPublic } from './api';
+import type { Api, CatalogResult, Dashboard, DemoEvent, DemoTimeline, InboxMessage, Mandate, MandateView, Order, OrderAction, OrderView, Product, RawRow, ShopPublic } from './api';
 import { ApiError } from './api';
 import {
   BUYER,
-  BUYER_NAMES,
   DAY,
   DEMO_START,
   INITIAL_EVENTS,
@@ -136,55 +135,7 @@ export function createMockApi(): Api {
       return wait(res, 600);
     },
     async getDashboard(shopId) {
-      const shop = shopOr404(shopId);
-      const own = products.filter((p) => p.shopId === shop.id);
-      const forecast = Array.from({ length: 30 }, (_, d) => {
-        const orders = Math.max(0, Math.round(1.2 + 1.4 * Math.sin(d / 2.3) + (d % 7 === 5 ? 1 : 0)));
-        return { date: iso(DEMO_START + d * DAY), orders, revenue: orders * rub(shop.category === 'water' ? 820 : 2740) };
-      });
-      const upcoming: OrderView[] = BUYER_NAMES.slice(0, 6).map((name, i) => {
-        const p = own[i % own.length];
-        const qty = 1 + (i % 2);
-        return {
-          id: `order_dash_${i}`,
-          mandateId: `mandate_${i}`,
-          shopId: shop.id,
-          buyerId: `buyer_${i}`,
-          buyerName: name,
-          itemsText: p ? `${p.title} × ${qty}` : '—',
-          items: p ? [{ productId: p.id, qty, price: p.price }] : [],
-          total: p ? p.price * qty : 0,
-          status: i < 2 ? 'reminded' : i < 4 ? 'confirmed' : 'scheduled',
-          scheduledFor: iso(DEMO_START + (i + 1) * 2 * DAY),
-          paymentId: null,
-          invoiceId: null,
-          refundId: null,
-          receiptStatus: null,
-        };
-      });
-      return wait({
-        shop,
-        regularBuyers: BUYER_NAMES.map((name, i) => ({
-          buyerId: `buyer_${i}`,
-          name,
-          products: own.slice(i % 3, (i % 3) + 2).map((p) => p.title.split(',')[0]).join(', ') || '—',
-          intervalDays: [21, 14, 30, 18, 12, 28, 21, 10][i],
-          nextOrderAt: iso(DEMO_START + (i + 1) * 3 * DAY),
-          mandateStatus: i < 5 ? 'active' : i < 7 ? 'proposed' : null,
-          monthlyRevenue: rub([7800, 5200, 4100, 9300, 3600, 6100, 2900, 4400][i]),
-        })),
-        upcomingOrders: upcoming,
-        forecast,
-        forecastRevenue: forecast.reduce((s, f) => s + f.revenue, 0),
-        forecastDemand: own.filter((p) => p.packSize).slice(0, 5).map((p, i) => ({
-          title: p.title,
-          qty: [64, 22, 140, 9, 30][i],
-          unit: 'шт',
-          inStock: [50, 40, 300, 12, 18][i],
-        })),
-        pendingStock: shop.stockMode === 'manual' ? upcoming.filter((o) => o.status === 'confirmed') : [],
-        events: events.slice(-8).reverse().map((e) => ({ id: e.id, at: e.at, actor: e.actor, type: e.mcp?.tool ?? 'agent', payload: { title: e.title } })),
-      });
+      return wait(dashboardFor(shopOr404(shopId), events));
     },
     async confirmStock(_shopId, orderId) {
       return wait({ ...(asOrder(initialMandates()[0], 'stock_confirmed')), id: orderId });
@@ -359,3 +310,79 @@ function fail(status: number, message: string): never {
 const TR: Record<string, string> = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'c', ч: 'ch', ш: 'sh', щ: 'sch', ы: 'y', э: 'e', ю: 'yu', я: 'ya' };
 const translit = (s: string) =>
   [...s.toLowerCase()].map((c) => TR[c] ?? (/[a-z0-9]/.test(c) ? c : '')).join('');
+
+type Row = [buyer: string, items: string, day: number, rubles: number, status: Order['status']];
+/** Same story as the server seed: «Хвост и Миска» has Мария and Ирина on mandates (10 460 ₽ in 30 days). */
+function dashboardFor(shop: ShopPublic, events: DemoEvent[]): Dashboard {
+  const hvost = shop.id === 'shop_hvost';
+  const rows: Row[] = hvost
+    ? [
+        ['Мария', 'Наполнитель комкующийся, 10 л × 2', 4, 1780, 'scheduled'],
+        ['Ирина', 'Корм для собак средних пород, 12 кг', 5, 6900, 'scheduled'],
+        ['Мария', 'Наполнитель комкующийся, 10 л × 2', 24, 1780, 'scheduled'],
+      ]
+    : [
+        ['Ольга', 'Вода питьевая, 19 л × 2', 4, 820, 'confirmed'],
+        ['Ольга', 'Вода питьевая, 19 л × 2', 18, 820, 'scheduled'],
+      ];
+  const orders: OrderView[] = rows.map(([buyerName, itemsText, day, rubles, status], n) => ({
+    id: `order_${shop.id}_${n}`,
+    mandateId: `mandate_${buyerName}`,
+    shopId: shop.id,
+    buyerId: `buyer_${buyerName}`,
+    buyerName,
+    itemsText,
+    items: [],
+    total: rub(rubles),
+    status,
+    scheduledFor: iso(DEMO_START + day * DAY),
+    paymentId: null,
+    invoiceId: null,
+    refundId: null,
+    receiptStatus: null,
+  }));
+  const forecast = Array.from({ length: 30 }, (_, d) => {
+    const today = orders.filter((o) => Date.parse(o.scheduledFor) === DEMO_START + d * DAY);
+    return { date: iso(DEMO_START + d * DAY), orders: today.length, revenue: today.reduce((s, o) => s + o.total, 0) };
+  });
+  const buyers: Dashboard['regularBuyers'] = (
+    hvost
+      ? [
+          ['Мария', 'Наполнитель 10 л', 20, 'active', 3560],
+          ['Ирина', 'Корм для собак 12 кг', 42, 'active', 6900],
+          ['Анна', 'Urinary S/O 2 кг, наполнитель', 28, 'proposed', 4770],
+          ['Михаил', 'Pro Plan Medium 3 кг', 23, 'proposed', 2550],
+        ]
+      : [
+          ['Ольга', 'Вода 19 л × 2', 14, 'active', 1640],
+          ['Сергей', 'Вода 19 л × 4', 11, 'proposed', 3280],
+        ]
+  ).map(([name, products, intervalDays, mandateStatus, monthly], n) => ({
+    buyerId: `buyer_${n}`,
+    name: name as string,
+    products: products as string,
+    intervalDays: intervalDays as number,
+    nextOrderAt: null,
+    mandateStatus: mandateStatus as Mandate['status'],
+    monthlyRevenue: rub(monthly as number),
+  }));
+  return {
+    shop,
+    regularBuyers: buyers,
+    upcomingOrders: orders,
+    forecast,
+    forecastRevenue: forecast.reduce((s, f) => s + f.revenue, 0),
+    forecastDemand: hvost
+      ? [
+          { title: 'Наполнитель комкующийся, 10 л', qty: 40, unit: 'л', packs: 4, revenue: rub(3560) },
+          { title: 'Корм для собак средних пород, 12 кг', qty: 12, unit: 'кг', packs: 1, revenue: rub(6900) },
+        ]
+      : [{ title: 'Вода питьевая, 19 л', qty: 76, unit: 'л', packs: 4, revenue: rub(1640) }],
+    pendingStock: hvost ? [] : orders.filter((o) => o.status === 'confirmed'),
+    lostByStockTimeout: hvost ? undefined : { orders: 1, revenue: rub(820), text: 'Один заказ отменён: наличие не подтвердили за 12 часов. С МойСкладом подтверждение автоматическое.' },
+    events: events
+      .slice(-8)
+      .reverse()
+      .map((e) => ({ id: e.id, at: e.at, actor: e.actor, type: e.mcp?.tool ?? 'agent', payload: { title: e.title } })),
+  };
+}
