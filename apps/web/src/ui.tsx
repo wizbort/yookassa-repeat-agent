@@ -4,15 +4,17 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 export function navigate(to: string) {
   history.pushState(null, '', to);
   dispatchEvent(new PopStateEvent('popstate'));
+  scrollTo(0, 0);
 }
 
-export function Link({ to, children, className }: { to: string; children: ReactNode; className?: string }) {
+export function Link({ to, children, className, ...rest }: { to: string; children: ReactNode; className?: string; 'aria-current'?: 'page' }) {
   return (
     <a
       href={to}
       className={className}
+      {...rest}
       onClick={(e) => {
-        if (e.metaKey || e.ctrlKey) return;
+        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
         e.preventDefault();
         navigate(to);
       }}
@@ -39,10 +41,10 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
 
 export function ErrorBox({ error, onRetry }: { error: string; onRetry?: () => void }) {
   return (
-    <div className="card error" role="alert">
+    <div className="panel tight" role="alert" style={{ borderColor: 'var(--bad)' }}>
       <p>{error}</p>
       {onRetry && (
-        <button className="btn ghost" onClick={onRetry}>
+        <button className="btn sm secondary" style={{ marginTop: 10 }} onClick={onRetry}>
           Повторить
         </button>
       )}
@@ -50,14 +52,71 @@ export function ErrorBox({ error, onRetry }: { error: string; onRetry?: () => vo
   );
 }
 
-export function Badge({ kind, children }: { kind: 'real' | 'sim' | 'ok' | 'warn' | 'muted'; children: ReactNode }) {
-  return <span className={`badge ${kind}`}>{children}</span>;
+export type TagKind = 'ok' | 'warn' | 'violet' | 'sim' | 'muted';
+export function Tag({ kind = 'muted', icon, children }: { kind?: TagKind; icon?: IconName; children: ReactNode }) {
+  return (
+    <span className={`tag ${kind}`}>
+      {icon && <Icon name={icon} />}
+      {children}
+    </span>
+  );
 }
 
-export function Logo() {
+export function Logo({ to = '/' }: { to?: string }) {
   return (
-    <Link to="/" className="logo">
-      <span className="logo-mark">Р</span> Регуляр
+    <Link to={to} className="logo">
+      <img className="light" src="/logo.svg" alt="Регуляр" width={118} height={26} />
+      <img className="dark" src="/logo-dark.svg" alt="Регуляр" width={118} height={26} />
     </Link>
+  );
+}
+
+// One stroke icon family (24px grid, 2px stroke, round joins).
+const PATHS = {
+  check: 'M5 12.5l4.5 4.5L19 7.5',
+  arrowRight: 'M5 12h14M13 6l6 6-6 6',
+  arrowLeft: 'M19 12H5M11 6l-6 6 6 6',
+  store: 'M4 9l1.5-5h13L20 9M4 9v11h16V9M4 9h16M9 20v-6h6v6',
+  repeat: 'M17 2l3 3-3 3M4 11V9a4 4 0 014-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 01-4 4H4',
+  chat: 'M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z',
+  grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  users: 'M16 20v-1.5A3.5 3.5 0 0012.5 15h-5A3.5 3.5 0 004 18.5V20M10 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM20 20v-1.5a3.5 3.5 0 00-2.5-3.35M15.5 4.15a3.5 3.5 0 010 6.7',
+  box: 'M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8',
+  link: 'M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1',
+  receipt: 'M6 2h12v20l-3-2-3 2-3-2-3 2V2zM9 7h6M9 11h6M9 15h3',
+  bolt: 'M13 2L4 14h7l-1 8 9-12h-7l1-8z',
+  clock: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 2',
+  play: 'M7 4v16l13-8L7 4z',
+  pause: 'M7 4h3v16H7zM14 4h3v16h-3z',
+  search: 'M11 18a7 7 0 100-14 7 7 0 000 14zM20 20l-4-4',
+  send: 'M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z',
+  plus: 'M12 5v14M5 12h14',
+  minus: 'M5 12h14',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
+  upload: 'M12 16V4M6 10l6-6 6 6M4 20h16',
+  key: 'M15 7a4 4 0 11-3.9 4.9L3 20v-3h3v-3h3l1.1-1.1A4 4 0 0115 7z',
+  x: 'M6 6l12 12M18 6L6 18',
+} as const;
+export type IconName = keyof typeof PATHS;
+
+export function Icon({ name, size = 18, label }: { name: IconName; size?: number; label?: string }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden={label ? undefined : true}
+      aria-label={label}
+      role={label ? 'img' : undefined}
+    >
+      <path d={PATHS[name]} />
+    </svg>
   );
 }
