@@ -8,13 +8,13 @@
 |---|---|
 | `logo.svg` / `logo-dark.svg` | горизонтальный логотип: шапка сайта, слайды, документы (светлый / тёмный фон) |
 | `logo-stacked.svg` / `logo-stacked-dark.svg` | вертикальный: квадратные места, титульный слайд |
-| `symbol.svg` / `symbol-dark.svg` | только знак, без надписи |
+| `symbol.svg` / `symbol-dark.svg` | только знак, без надписи. `symbol.svg` — **мастер**, доработан вручную; все остальные файлы собираются из него |
 | `bot-avatar-640.png` (+ `bot-avatar.svg`) | аватар бота в @BotFather: белый знак на фиолетовом, занимает 72% стороны, обрезка кругом безопасна |
 | `favicon.svg`, `favicon-32.png` | иконка вкладки: белый знак на фиолетовом скруглённом квадрате |
 | `apple-touch-icon-180.png` | иконка на главном экране iOS, без прозрачности |
-| `og-cover-1200x630.png` | превью ссылки (Telegram, VK, соцсети) |
+| `og-cover-1200x630.png` | превью ссылки (Telegram, VK, соцсети): белый логотип на фиолетовом, без слогана |
 | `concepts/` | все раунды, которые смотрели при выборе (история) |
-| `src/build.py` | генератор: `python docs/brand/src/build.py <папка с Manrope.ttf>`; форма знака задаётся константами `START END RM T HW TILT` в начале файла |
+| `src/build.py` | генератор: `python docs/brand/src/build.py <папка с Manrope.ttf>` — берёт контуры из `symbol.svg` и собирает логотипы, аватар, иконки и обложку. Правите знак — правьте `symbol.svg` и перезапустите |
 
 Сайт: `<link rel="icon" href="/favicon.svg" type="image/svg+xml">`, `<link rel="icon" href="/favicon-32.png" sizes="32x32">`, `<link rel="apple-touch-icon" href="/apple-touch-icon-180.png">`, `<meta property="og:image" content="/og-cover-1200x630.png">`.
 

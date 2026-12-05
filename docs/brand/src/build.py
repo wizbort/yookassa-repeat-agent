@@ -1,10 +1,11 @@
-"""Final «Регуляр» mark: one solid ring with an equilateral arrowhead (round 5, variant 2a).
+"""Final «Регуляр» mark: one solid ring with an equilateral arrowhead (round 5, variant 2a),
+hand-finished by the owner in docs/brand/symbol.svg — that file is the master; this script builds the rest from it.
 
 Run:  python docs/brand/src/build.py <dir with Manrope.ttf (Google Fonts Manrope[wght])> [--tilt]
 --tilt only writes docs/brand/concepts/round5/tilt.html (arrowhead tilt options).
 Otherwise writes the full asset set into docs/brand/ (needs rsvg-convert for PNGs).
 """
-import math, sys, pathlib, subprocess
+import math, re, sys, pathlib, subprocess
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 from fontTools.pens.svgPathPen import SVGPathPen
@@ -72,6 +73,12 @@ def mark(color, tilt=TILT):
     return f'<g transform="translate({dx:.2f} {dy:.2f})"><path fill="{color}" d="{ring}"/><path fill="{color}" d="{tri}"/></g>'
 
 
+def master_mark(color):
+    """The mark as drawn by hand in docs/brand/symbol.svg (the master since 2026-12-06): its paths, recoloured."""
+    paths = re.findall(r'<path[^>]*\sd="([^"]+)"', (BRAND / "symbol.svg").read_text())
+    return "".join(f'<path fill="{color}" d="{d}"/>' for d in paths)
+
+
 def svg(inner, vb="0 0 64 64", w=None, h=None, bg=None):
     size = (f' width="{w}"' if w else "") + (f' height="{h}"' if h else "")
     r = f'<rect x="-10000" y="-10000" width="20000" height="20000" fill="{bg}"/>' if bg else ""
@@ -100,18 +107,17 @@ def main(font_dir):
     font = instancer.instantiateVariableFont(TTFont(f"{font_dir}/Manrope.ttf"), {"wght": 800})
     xh = font["OS/2"].sxHeight
     wd, ww = text_path(font, "регуляр", tracking=-30)
-    tag = instancer.instantiateVariableFont(TTFont(f"{font_dir}/Manrope.ttf"), {"wght": 600})
-    sd, sw = text_path(tag, "Повторные заказы в одно «да»", tracking=-8)
-    cap_tag = tag["OS/2"].sCapHeight
 
     def word(color, x, baseline, xheight):
         s = xheight / xh
         return f'<g transform="translate({x:.2f} {baseline:.2f}) scale({s:.5f})"><path fill="{color}" d="{wd}"/></g>', ww * s
 
     XH = 0.46 * 64  # wordmark x-height relative to the 64-unit symbol
+    mark = master_mark  # build everything from the hand-edited master; symbol.svg itself is never rewritten
     for theme, mc, tc in (("", VIOLET, INK), ("-dark", LILAC, "#fff")):
         m = mark(mc)
-        (BRAND / f"symbol{theme}.svg").write_text(svg(m))
+        if theme:
+            (BRAND / f"symbol{theme}.svg").write_text(svg(m))
         g, w = word(tc, 76, 32 + XH / 2, XH)
         (BRAND / f"logo{theme}.svg").write_text(svg(m + g, vb=f"0 0 {76 + w:.1f} 64"))
         _, w = word(tc, 0, 0, 0.4 * 64)
@@ -127,14 +133,12 @@ def main(font_dir):
     (BRAND / "bot-avatar.svg").write_text(svg(white(0.72), bg=VIOLET))  # Telegram crops a circle
     (BRAND / "favicon.svg").write_text(svg(f'<rect width="64" height="64" rx="15" fill="{VIOLET}"/>{white(0.8)}'))
     (BRAND / "apple-touch-icon.svg").write_text(svg(white(0.68), bg=VIOLET))
-    # OG cover 1200x630: violet field, white logo, light slogan.
-    s = 140 / 64
+    # OG cover 1200x630: violet field, white logo, nothing else.
+    s = 170 / 64
     lw = (76 + ww * XH / xh) * s
     g, _ = word("#fff", 76, 32 + XH / 2, XH)
-    ts = 44 / cap_tag
     og = (f'<rect width="1200" height="630" fill="{VIOLET}"/>'
-          f'<g transform="translate({(1200 - lw) / 2:.1f} 190) scale({s:.4f})">{mark("#fff")}{g}</g>'
-          f'<g transform="translate({(1200 - sw * ts) / 2:.1f} 455) scale({ts:.5f})"><path fill="#E4DEFF" d="{sd}"/></g>')
+          f'<g transform="translate({(1200 - lw) / 2:.1f} {315 - 32 * s:.1f}) scale({s:.4f})">{mark("#fff")}{g}</g>')
     (BRAND / "og-cover.svg").write_text(svg(og, vb="0 0 1200 630"))
 
     for src, out, (w, h) in (("bot-avatar.svg", "bot-avatar-640.png", (640, 640)), ("favicon.svg", "favicon-32.png", (32, 32)),
