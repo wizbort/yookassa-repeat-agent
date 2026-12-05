@@ -71,7 +71,7 @@ export const BUYER = {
   id: 'buyer_anna',
   telegramId: null,
   name: 'Анна',
-  contact: { email: 'anna.demo@example.ru' },
+  contact: { email: 'a***@example.ru' },
   createdAt: iso(DEMO_START - 25 * DAY),
 };
 
@@ -161,7 +161,7 @@ export const SCRIPT: Ev[][] = [
     { dayOffset: 19, step: 4, actor: 'system', real: false, title: 'Наличие подтверждено автоматически (склад магазина, заглушка МойСклад)' },
     { dayOffset: 19, step: 4, actor: 'agent', real: true, title: 'Повторное списание по сохранённой карте, без участия покупателя', mcp: { tool: 'create_payment', args: '5 470,00 ₽, payment_method_id: сохранённый, чек 54-ФЗ', status: 'succeeded', id: pid(3) } },
     { dayOffset: 19, step: 4, actor: 'agent', real: true, title: 'Чек зарегистрирован', mcp: { tool: 'get_receipts', args: `payment_id: ${pid(3).slice(0, 13)}…`, status: 'ok', receiptStatus: 'succeeded' } },
-    { dayOffset: 20, step: 4, actor: 'shop', real: false, title: 'Заказ передан в доставку магазина и доставлен (симуляция)' },
+    { dayOffset: 20, step: 4, actor: 'shop', real: false, title: 'Магазин получил уведомление: собрать и доставить заказ своей доставкой' },
   ],
   [
     { dayOffset: 37, step: 5, actor: 'agent', real: true, title: 'Сумма 6 950 ₽ больше бюджета 6 000 ₽ — не списываем, отправили ссылку на оплату', mcp: { tool: 'create_invoice', args: '6 950,00 ₽, срок 3 дня', status: 'pending', id: 'inv_5f3a91c2' } },

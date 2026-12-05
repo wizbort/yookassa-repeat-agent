@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, isMock, type CatalogResult, type RawRow, type ShopCategory, type ShopPublic } from '../api';
+import { api, auth, isMock, type CatalogResult, type RawRow, type ShopCategory, type ShopPublic } from '../api';
 import { pack, rub } from '../format';
 import { Badge, Link, Logo } from '../ui';
 import { InviteCard } from './InviteCard';
@@ -21,6 +21,8 @@ export default function Onboarding() {
   const [category, setCategory] = useState<ShopCategory>(preset === 'water' ? 'water' : 'pets');
   const [token, setToken] = useState(isMock ? 'test_demo_token_123' : '');
   const [shop, setShop] = useState<ShopPublic | null>(null);
+  const [adminToken, setAdminToken] = useState('');
+  const [copied, setCopied] = useState(false);
   const [rows, setRows] = useState<RawRow[] | null>(null);
   const [catalog, setCatalog] = useState<CatalogResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -41,6 +43,8 @@ export default function Onboarding() {
   const connect = () =>
     guard(async () => {
       const res = await api.createShop({ name: name.trim(), category, token: token.trim() });
+      auth.setAdminToken(res.shop.id, res.adminToken);
+      setAdminToken(res.adminToken);
       setShop(res.shop);
       setStep(2);
     });
@@ -147,6 +151,18 @@ export default function Onboarding() {
             <div className="row">
               <Link to={`/s/${encodeURIComponent(shop.inviteCode)}`} className="btn">Открыть витрину</Link>
               <Link to={`/shop/${encodeURIComponent(shop.id)}`} className="btn ghost">В кабинет</Link>
+            </div>
+          </div>
+          <div className="card" style={{ borderColor: 'var(--warn)' }}>
+            <h2>Ключ доступа к кабинету</h2>
+            <p className="hint small">
+              Показываем один раз — мы храним только его отпечаток. На этом устройстве вы уже вошли; сохраните ключ, чтобы открыть кабинет с другого.
+            </p>
+            <div className="row" style={{ flexWrap: 'nowrap' }}>
+              <input readOnly value={adminToken} onFocus={(e) => e.target.select()} aria-label="Ключ доступа" />
+              <button className="btn soft small" onClick={() => navigator.clipboard?.writeText(adminToken).then(() => setCopied(true))}>
+                {copied ? 'Скопировано' : 'Копировать'}
+              </button>
             </div>
           </div>
           <InviteCard shop={shop} />

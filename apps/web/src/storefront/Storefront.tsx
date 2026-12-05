@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { api, isMock, type Buyer, type MandateView, type Product, type ShopPublic } from '../api';
-import { pack, rub } from '../format';
+import { api, auth, isMock, type Buyer, type MandateView, type Product, type ShopPublic } from '../api';
+import { contactText, pack, rub } from '../format';
 import { openExternal, tg } from '../telegram';
 import { Badge, ErrorBox, Logo, useLoad } from '../ui';
 import { MandateCard } from './MandateCard';
@@ -18,11 +18,13 @@ function savedBuyer(): Buyer | null {
 
 export default function Storefront({ inviteCode }: { inviteCode: string }) {
   const shop = useLoad(() => api.getShopByInvite(inviteCode), [inviteCode]);
-  const [buyer, setBuyer] = useState<Buyer | null>(savedBuyer);
+  // The profile is only for display; who the buyer is comes from Telegram initData or the signed link token.
+  const [buyer, setBuyer] = useState<Buyer | null>(() => (auth.hasBuyer() ? savedBuyer() : null));
+  const needsJoin = !auth.hasBuyer() || (!buyer && !auth.buyerToken());
 
   if (shop.error) return <div className="page"><ErrorBox error={shop.error} onRetry={shop.reload} /></div>;
   if (!shop.data) return <div className="loading">Открываем витрину…</div>;
-  if (!buyer) return <Join shop={shop.data} inviteCode={inviteCode} onJoined={setBuyer} />;
+  if (needsJoin) return <Join shop={shop.data} inviteCode={inviteCode} onJoined={setBuyer} />;
   return <Shop shop={shop.data} buyer={buyer} />;
 }
 
@@ -43,8 +45,8 @@ function Join({ shop, inviteCode, onJoined }: { shop: ShopPublic; inviteCode: st
       const res = await api.join(inviteCode, {
         name: name.trim(),
         contact: isEmail ? { email: c } : { phone: c.replace(/[^\d+]/g, '') },
-        telegramInitData: tg?.initData,
       });
+      if (res.token) auth.setBuyerToken(res.token);
       localStorage.setItem(BUYER_KEY, JSON.stringify(res.buyer));
       onJoined(res.buyer);
     } catch (err) {
@@ -78,9 +80,10 @@ function Join({ shop, inviteCode, onJoined }: { shop: ShopPublic; inviteCode: st
   );
 }
 
-function Shop({ shop, buyer }: { shop: ShopPublic; buyer: Buyer }) {
+function Shop({ shop, buyer }: { shop: ShopPublic; buyer: Buyer | null }) {
   const products = useLoad(() => api.getProducts(shop.id), [shop.id]);
-  const mandates = useLoad(() => api.getMandates(buyer.id), [buyer.id]);
+  const mandates = useLoad(() => api.getMandates(), []);
+  const receiptTo = buyer ? contactText(buyer.contact) : 'ваш email или телефон';
   const paidOrder = new URLSearchParams(location.search).get('paid');
   const [tab, setTab] = useState<'catalog' | 'mandates'>(paidOrder ? 'mandates' : 'catalog');
   const [cart, setCart] = useState<Record<string, number>>({});
@@ -94,12 +97,12 @@ function Shop({ shop, buyer }: { shop: ShopPublic; buyer: Buyer }) {
     <div className="page">
       <div className="topbar">
         <Logo />
-        <span className="hint small">{buyer.name}</span>
+        <span className="hint small">{buyer?.name}</span>
       </div>
       <h1>{shop.name}</h1>
       {paidOrder && (
         <div className="card accent" role="status">
-          <b>Оплата прошла.</b> Чек придёт на {buyer.contact.email ?? buyer.contact.phone}. Карта сохранена для повторных заказов — списываем только после
+          <b>Оплата прошла.</b> Чек придёт на {receiptTo}. Карта сохранена для повторных заказов — списываем только после
           вашего «Подтверждаю».
         </div>
       )}
@@ -136,7 +139,7 @@ function Shop({ shop, buyer }: { shop: ShopPublic; buyer: Buyer }) {
       )}
 
       {showCart && products.data && (
-        <Cart shop={shop} buyer={buyer} products={products.data} cart={cart} setCart={setCart} onClose={() => setShowCart(false)} />
+        <Cart shop={shop} receiptTo={receiptTo} products={products.data} cart={cart} setCart={setCart} onClose={() => setShowCart(false)} />
       )}
       <CartBar products={products.data ?? []} cart={cart} onOpen={() => setShowCart(true)} hidden={showCart || tab !== 'catalog'} />
     </div>
@@ -211,8 +214,8 @@ function CartBar({ products, cart, onOpen, hidden }: { products: Product[]; cart
   );
 }
 
-function Cart(props: { shop: ShopPublic; buyer: Buyer; products: Product[]; cart: CartState; setCart: (c: CartState) => void; onClose: () => void }) {
-  const { shop, buyer, products, cart, setCart, onClose } = props;
+function Cart(props: { shop: ShopPublic; receiptTo: string; products: Product[]; cart: CartState; setCart: (c: CartState) => void; onClose: () => void }) {
+  const { shop, receiptTo, products, cart, setCart, onClose } = props;
   const lines = products.filter((p) => cart[p.id] > 0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -228,7 +231,6 @@ function Cart(props: { shop: ShopPublic; buyer: Buyer; products: Product[]; cart
     try {
       const res = await api.checkout({
         shopId: shop.id,
-        buyerId: buyer.id,
         items: lines.map((p) => ({ productId: p.id, qty: cart[p.id] })),
         returnUrl: `${location.origin}/s/${encodeURIComponent(shop.inviteCode)}`,
       });
@@ -264,7 +266,7 @@ function Cart(props: { shop: ShopPublic; buyer: Buyer; products: Product[]; cart
         {busy ? 'Переходим к оплате…' : 'Оплатить через ЮKassa'}
       </button>
       <p className="hint small" style={{ marginTop: 8 }}>
-        Оплата на странице ЮKassa, чек придёт на {buyer.contact.email ?? buyer.contact.phone}. Способ оплаты сохранится для повторных заказов, но
+        Оплата на странице ЮKassa, чек придёт на {receiptTo}. Способ оплаты сохранится для повторных заказов, но
         каждое списание вы подтверждаете сами.
       </p>
     </section>

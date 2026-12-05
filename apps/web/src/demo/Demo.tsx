@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { withDemoFallback, type Api, type DemoEvent, type DemoMetrics, type DemoTimeline } from '../api';
+import { ApiError, loadMock, withDemoFallback, type Api, type DemoEvent, type DemoMetrics, type DemoTimeline, type MandateView } from '../api';
 import { date, dateTime } from '../format';
+import { MandateCard } from '../storefront/MandateCard';
 import { Badge, Link, Logo } from '../ui';
+
+const COOLDOWN_S = 60; // server rate limit for POST /api/demo/simulate
 
 const STEPS: [title: string, what: string][] = [
   ['Магазин подключается', 'Токен ЮKassa + прайс как есть → ИИ собрал витрину, ссылка-приглашение и QR готовы.'],
@@ -23,6 +26,15 @@ export default function Demo() {
   const [connectSec, setConnectSec] = useState<number | null>(null);
   const seen = useRef<Set<string> | null>(null);
   const [fresh, setFresh] = useState<Set<string>>(new Set());
+  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [now, setNow] = useState(Date.now());
+  const [notice, setNotice] = useState<string | null>(null);
+  const cooldown = Math.max(0, Math.ceil((cooldownUntil - now) / 1000));
+  useEffect(() => {
+    if (!cooldown) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [cooldown > 0]);
 
   function apply(t: DemoTimeline, isOffline: boolean) {
     const ids = new Set(t.events.map((e) => e.id));
@@ -33,11 +45,23 @@ export default function Demo() {
     withDemoFallback((a) => a.demoMetrics()).then((r) => setMetrics(r.data));
   }
 
+  /** POST /api/demo/simulate is rate-limited (1/min): show the wait instead of failing. */
   async function call(label: string, fn: (a: Api) => Promise<DemoTimeline>) {
     setBusy(label);
-    const r = await withDemoFallback(fn);
-    apply(r.data, r.offline);
-    setBusy(null);
+    setNotice(null);
+    try {
+      const r = await withDemoFallback(fn);
+      apply(r.data, r.offline);
+      if (!r.offline) setCooldownUntil(Date.now() + COOLDOWN_S * 1000);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 429) {
+        setCooldownUntil(Date.now() + (e.retryAfter ?? COOLDOWN_S) * 1000);
+        setNotice('Перемотку можно нажимать раз в минуту — она общая для всех зрителей демо.');
+      } else setNotice((e as Error).message);
+    } finally {
+      setNow(Date.now());
+      setBusy(null);
+    }
   }
 
   useEffect(() => {
@@ -80,9 +104,19 @@ export default function Demo() {
         </p>
         <div className="row">
           <Link to="/s/hvost" className="btn">Витрина покупателя</Link>
-          <Link to="/shop/shop_hvost" className="btn ghost">Кабинет магазина</Link>
+          <Link to="/shop/demo" className="btn ghost">Кабинет магазина</Link>
         </div>
       </div>
+
+      <section className="card" aria-label="Как смотреть">
+        <h2>Как смотреть эту страницу</h2>
+        <ol className="small" style={{ paddingLeft: 18, margin: 0 }}>
+          <li>Ниже — сценарий из 7 шагов: магазин подключился, покупатель дважды купил, агент предложил поручение и дальше.</li>
+          <li>Кнопка «Перемотать время» сдвигает часы демо вперёд: агент напоминает, покупатель отвечает, проходят оплаты и чеки.</li>
+          <li>Зелёные события — настоящие вызовы MCP ЮKassa в тестовом магазине; фиолетовые — симуляция (время, доставка, ответы покупателя).</li>
+          <li>Telegram не нужен: витрина и поручения работают и обычной веб-ссылкой. Ниже можно нажать кнопки покупателя самому.</li>
+        </ol>
+      </section>
 
       <section className="grid two" aria-label="Было и стало">
         <div className="card">
@@ -122,12 +156,13 @@ export default function Demo() {
             {nextStep > 0 && <div className="hint small">Дальше: {STEPS[nextStep - 1][0]}</div>}
           </div>
           <div className="row">
-            <button className="btn" disabled={!!busy || nextStep === 0} onClick={() => call('advance', (a) => a.demoSimulate({ action: 'advance', days: 7 }))}>
-              {busy === 'advance' ? 'Перематываем…' : 'Перемотать время ⏩'}
+            <button className="btn" disabled={!!busy || nextStep === 0 || cooldown > 0} onClick={() => call('advance', (a) => a.demoSimulate({ action: 'advance', days: 7 }))}>
+              {busy === 'advance' ? 'Перематываем…' : cooldown > 0 ? `Перемотать через ${cooldown} с` : 'Перемотать время ⏩'}
             </button>
-            <button className="btn ghost" disabled={!!busy} onClick={() => call('reset', (a) => a.demoSimulate({ action: 'reset' }))}>Сначала</button>
+            <button className="btn ghost" disabled={!!busy || cooldown > 0} onClick={() => call('reset', (a) => a.demoSimulate({ action: 'reset' }))}>Сначала</button>
           </div>
         </div>
+        {notice && <p className="hint small" role="status" style={{ margin: '6px 0 0' }}>{notice}</p>}
       </div>
 
       {STEPS.map(([title, what], i) => {
@@ -143,7 +178,7 @@ export default function Demo() {
 
             {n === 6 && (
               <div className="row" style={{ margin: '8px 0 12px' }}>
-                <button className="btn" disabled={!!busy || events.length > 0} onClick={connectSecond}>
+                <button className="btn" disabled={!!busy || events.length > 0 || cooldown > 0} onClick={connectSecond}>
                   {busy === 'second' ? 'Подключаем…' : 'Подключить «Родник 19»'}
                 </button>
                 <Link to="/shop/new?preset=water" className="btn ghost">Пройти подключение самому</Link>
@@ -176,6 +211,8 @@ export default function Demo() {
         );
       })}
 
+      <BuyerSandbox />
+
       <section className="card">
         <h2>Что здесь настоящее</h2>
         <ul className="small">
@@ -185,5 +222,31 @@ export default function Demo() {
         </ul>
       </section>
     </div>
+  );
+}
+
+/** The buyer's «Мои поручения» on local sample data: clicks never touch the server or money. */
+function BuyerSandbox() {
+  const [client, setClient] = useState<Api | null>(null);
+  const [mandates, setMandates] = useState<MandateView[]>([]);
+  useEffect(() => {
+    loadMock().then(async (m) => {
+      setClient(m);
+      setMandates(await m.getMandates());
+    });
+  }, []);
+  return (
+    <section aria-label="Песочница покупателя">
+      <div className="card">
+        <h2>Что видит покупатель</h2>
+        <p className="hint small">
+          Так выглядят «Мои поручения» в Telegram Mini App и в веб-витрине. Это песочница на примерных данных: нажимайте кнопки — ничего не списывается.
+        </p>
+      </div>
+      {client &&
+        mandates.map((m) => (
+          <MandateCard key={m.id} mandate={m} client={client} onChange={(u) => setMandates((l) => l.map((x) => (x.id === u.id ? u : x)))} />
+        ))}
+    </section>
   );
 }

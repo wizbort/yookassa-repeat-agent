@@ -1,4 +1,8 @@
 import type { Kopecks, PackSize } from './api';
+import type { BuyerContact } from '@regulyar/core';
+
+/** Works for both `{email?, phone?}` and the `{email} | {phone}` union. */
+export const contactText = (c: BuyerContact) => (c as { email?: string }).email ?? (c as { phone?: string }).phone ?? '';
 
 const rubFmt = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 

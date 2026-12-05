@@ -16,7 +16,7 @@ import {
   iso,
   rub,
 } from './mockData';
-import { rub as fmtRub, date } from './format';
+import { rub as fmtRub, contactText, date } from './format';
 
 const wait = <T>(v: T, ms = 180): Promise<T> => new Promise((r) => setTimeout(() => r(structuredClone(v)), ms));
 
@@ -108,7 +108,7 @@ export function createMockApi(): Api {
     m.nextOrder = { id: `order_${++seq}`, total: orderTotal(m), status: 'scheduled', scheduledFor: m.nextOrderAt! };
   };
 
-  return {
+  const self: Api = {
     async createShop(input) {
       if (!input.name.trim()) fail(400, 'Укажите название магазина');
       if (input.token.trim().length < 8) fail(400, 'Токен ЮKassa не похож на настоящий');
@@ -127,7 +127,7 @@ export function createMockApi(): Api {
       shops.push(shop);
       const catalog = input.priceList ? cleanRows(shop.id, input.priceList) : undefined;
       if (catalog) products.push(...catalog.products);
-      return wait({ shop, inviteUrl: shop.inviteUrl, catalog }, 500);
+      return wait({ shop, inviteUrl: shop.inviteUrl, adminToken: `adm_${crypto.randomUUID()}`, catalog }, 500);
     },
     async uploadCatalog(shopId, rows) {
       shopOr404(shopId);
@@ -186,15 +186,15 @@ export function createMockApi(): Api {
         events: events.slice(-8).reverse().map((e) => ({ id: e.id, at: e.at, actor: e.actor, type: e.mcp?.tool ?? 'agent', payload: { title: e.title } })),
       });
     },
-    async confirmStock(orderId) {
+    async confirmStock(_shopId, orderId) {
       return wait({ ...(asOrder(initialMandates()[0], 'stock_confirmed')), id: orderId });
     },
     async getShopByInvite(code) {
       return wait(shopOr404(code));
     },
     async join(code, input) {
-      if (!input.contact.email && !input.contact.phone) fail(400, 'Нужен email или телефон — на него придёт чек');
-      return wait({ buyer: { ...BUYER, name: input.name || BUYER.name, contact: input.contact }, shop: shopOr404(code) });
+      if (!contactText(input.contact)) fail(400, 'Нужен email или телефон — на него придёт чек');
+      return wait({ buyer: { ...BUYER, name: input.name || BUYER.name, contact: input.contact }, shop: shopOr404(code), token: 'mock_buyer_token' });
     },
     async getBuyerShops() {
       return wait(shops.filter((s) => s.id === 'shop_hvost' || s.id === 'shop_rodnik'));
@@ -202,8 +202,8 @@ export function createMockApi(): Api {
     async getProducts(shopId) {
       return wait(products.filter((p) => p.shopId === shopOr404(shopId).id));
     },
-    async getMandates(buyerId) {
-      return wait(mandates.filter((m) => m.buyerId === buyerId || buyerId.startsWith('buyer_')));
+    async getMandates() {
+      return wait(mandates);
     },
     async checkout(input) {
       if (!input.items.length) fail(400, 'Корзина пуста');
@@ -225,7 +225,7 @@ export function createMockApi(): Api {
         } else {
           status = 'paid';
           m.monthSpent += total;
-          message = `Наличие подтверждено. Списали ${fmtRub(total)} по сохранённой карте •• 4477, чек отправлен на ${BUYER.contact.email}.`;
+          message = `Наличие подтверждено. Списали ${fmtRub(total)} по сохранённой карте •• 4477, чек отправлен на a***@example.ru.`;
         }
         nextCycle(m);
       } else if (action === 'earlier') {
@@ -303,7 +303,11 @@ export function createMockApi(): Api {
       }
       return wait(timeline(), 300);
     },
+    async demoDashboard() {
+      return self.getDashboard('shop_hvost');
+    },
   };
+  return self;
 }
 
 function fail(status: number, message: string): never {

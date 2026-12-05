@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { api, type Dashboard, type OrderView } from '../api';
+import { ApiError, api, auth, isMock, withDemoFallback, type Dashboard, type OrderView } from '../api';
 import { date, dateTime, days, rub } from '../format';
 import { Badge, ErrorBox, Link, Logo, useLoad } from '../ui';
 import { InviteCard } from './InviteCard';
@@ -8,6 +8,7 @@ import { InviteCard } from './InviteCard';
 const ORDER_STATUS: Record<string, [string, 'ok' | 'warn' | 'muted']> = {
   scheduled: ['Запланирован', 'muted'],
   reminded: ['Ждём ответа', 'warn'],
+  charging: ['Списываем', 'warn'],
   confirmed: ['Подтверждён покупателем', 'ok'],
   stock_confirmed: ['Наличие подтверждено', 'ok'],
   paid: ['Оплачен', 'ok'],
@@ -15,8 +16,60 @@ const ORDER_STATUS: Record<string, [string, 'ok' | 'warn' | 'muted']> = {
 };
 const MANDATE: Record<string, string> = { active: 'действует', proposed: 'предложено', paused: 'пауза', cancelled: 'отменено' };
 
+/** `/shop/demo` is the public, read-only cabinet of the seeded demo shop; other ids need the shop's admin key. */
 export default function Cabinet({ shopId }: { shopId: string }) {
-  const dash = useLoad(() => api.getDashboard(shopId), [shopId]);
+  const demo = shopId === 'demo';
+  const [key, setKey] = useState(() => auth.adminToken(shopId));
+  const [rejected, setRejected] = useState(false);
+  if (!demo && !key && !isMock) return <AdminLogin shopId={shopId} onSaved={setKey} error={rejected ? 'Ключ не подошёл — проверьте и вставьте ещё раз' : undefined} />;
+  const unauthorized = () => {
+    setRejected(true);
+    setKey(null);
+  };
+  return <CabinetView key={key ?? ''} shopId={shopId} demo={demo} onUnauthorized={unauthorized} />;
+}
+
+function AdminLogin({ shopId, onSaved, error }: { shopId: string; onSaved: (k: string) => void; error?: string }) {
+  const [value, setValue] = useState('');
+  return (
+    <div className="page">
+      <div className="topbar"><Logo /></div>
+      <form
+        className="card"
+        onSubmit={(e) => {
+          e.preventDefault();
+          auth.setAdminToken(shopId, value.trim());
+          onSaved(value.trim());
+        }}
+      >
+        <h2>Вход в кабинет магазина</h2>
+        <p className="hint small">Вставьте ключ доступа, который показали один раз при подключении магазина.</p>
+        {error && <p style={{ color: 'var(--bad)' }}>{error}</p>}
+        <div className="field">
+          <label htmlFor="admin-key">Ключ доступа</label>
+          <input id="admin-key" type="password" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" required />
+        </div>
+        <div className="row">
+          <button className="btn">Войти</button>
+          <Link to="/shop/demo" className="btn ghost">Посмотреть демо-кабинет</Link>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function CabinetView({ shopId, demo, onUnauthorized }: { shopId: string; demo: boolean; onUnauthorized: () => void }) {
+  const [offline, setOffline] = useState(false);
+  const dash = useLoad(
+    () =>
+      demo
+        ? withDemoFallback((a) => a.demoDashboard()).then((r) => (setOffline(r.offline), r.data))
+        : api.getDashboard(shopId).catch((e) => {
+            if (e instanceof ApiError && (e.status === 401 || e.status === 403)) onUnauthorized();
+            throw e;
+          }),
+    [shopId, demo],
+  );
   if (dash.error) return <div className="page"><ErrorBox error={dash.error} onRetry={dash.reload} /></div>;
   if (!dash.data) return <div className="loading">Собираем данные магазина…</div>;
   const d = dash.data;
@@ -31,6 +84,12 @@ export default function Cabinet({ shopId }: { shopId: string }) {
         </div>
       </div>
       <h1>{d.shop.name}</h1>
+      {demo && (
+        <div className="card small" role="status">
+          <Badge kind="sim">демо</Badge> Кабинет демо-магазина только для просмотра: контакты покупателей скрыты, токены не показываются.
+          {offline && ' Сервер недоступен — показываем сохранённую копию с примерными данными.'}
+        </div>
+      )}
       <p className="hint">
         Наличие: {d.shop.stockMode === 'auto' ? 'подтверждается автоматически по складу' : 'подтверждаете вы вручную до списания'}
       </p>
@@ -42,7 +101,7 @@ export default function Cabinet({ shopId }: { shopId: string }) {
         <div className="kpi"><span className="hint small">Ждут подтверждения наличия</span><b>{d.pendingStock.length}</b></div>
       </div>
 
-      {d.pendingStock.length > 0 && <PendingStock orders={d.pendingStock} />}
+      {d.pendingStock.length > 0 && <PendingStock shopId={d.shop.id} orders={d.pendingStock} readOnly={demo} />}
 
       <div className="grid two">
         <section className="card">
@@ -104,12 +163,12 @@ export default function Cabinet({ shopId }: { shopId: string }) {
         </section>
       </div>
 
-      <InviteCard shop={d.shop} />
+      {!demo && <InviteCard shop={d.shop} />}
     </div>
   );
 }
 
-function PendingStock({ orders }: { orders: OrderView[] }) {
+function PendingStock({ shopId, orders, readOnly }: { shopId: string; orders: OrderView[]; readOnly: boolean }) {
   const [done, setDone] = useState<Record<string, string>>({});
   return (
     <section className="card accent">
@@ -121,12 +180,14 @@ function PendingStock({ orders }: { orders: OrderView[] }) {
             <b>{o.buyerName}</b> · {o.itemsText}
             <div className="hint small">{date(o.scheduledFor)} · {rub(o.total)}</div>
           </div>
-          {done[o.id] ? (
+          {readOnly ? (
+            <Badge kind="warn">ждёт магазин</Badge>
+          ) : done[o.id] ? (
             <Badge kind="ok">{done[o.id]}</Badge>
           ) : (
             <button
               className="btn small"
-              onClick={() => api.confirmStock(o.id).then(() => setDone({ ...done, [o.id]: 'Собираем' }), (e: Error) => setDone({ ...done, [o.id]: e.message }))}
+              onClick={() => api.confirmStock(shopId, o.id).then(() => setDone({ ...done, [o.id]: 'Собираем' }), (e: Error) => setDone({ ...done, [o.id]: e.message }))}
             >
               Есть, собираем
             </button>

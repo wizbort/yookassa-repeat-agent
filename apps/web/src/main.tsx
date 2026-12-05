@@ -1,6 +1,7 @@
 import { StrictMode, Suspense, lazy, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { initTelegram, tg } from './telegram';
+import { auth } from './api';
 import './styles.css';
 
 const Storefront = lazy(() => import('./storefront/Storefront'));
@@ -34,6 +35,7 @@ function App() {
 }
 
 initTelegram();
+auth.captureLinkToken();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
