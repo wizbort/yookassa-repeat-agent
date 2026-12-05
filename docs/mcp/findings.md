@@ -14,3 +14,10 @@
   3. For history before connection: merchant's order export (CMS/CRM CSV with email/phone + payment id) joined with `get_receipts` items by `payment_id`.
 - Product-level history comes from `get_receipts` items (names, prices, quantities) — the LLM normalizes names across receipts.
 - Demo data must be seeded by us (first payment per test buyer via hosted page with a published test card, then recurring charges via `payment_method_id`).
+
+## Autopay chain verified live (2026-12-05, ~14:11 MSK)
+1. `create_payment` 2 840 ₽ with `save_payment_method: "required"` + receipt → `pending`, `confirmation_url` (test checkout shows "allow debiting money automatically").
+2. Paid on the hosted page with published test card 5555 5555 5555 4444 (no 3-D Secure) → `get_payment`: `succeeded`, `payment_method_id` = `32a604f2-000f-5001-a000-16f97a69e209`.
+3. `create_payment` 2 990 ₽ with that `payment_method_id` + receipt → **`succeeded` immediately, no buyer interaction**.
+4. `get_receipts` for the repeat payment → receipt `type: payment`, items as sent, status `pending` right after creation (registration is asynchronous).
+Conclusion: saved card + merchant-initiated repeat charge with a 54-FZ receipt works in the hackathon test shop; the amount can differ per charge.
