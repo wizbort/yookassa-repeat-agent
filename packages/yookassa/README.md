@@ -75,3 +75,7 @@ receipt {refundId 32a67453-…}: ra-32a67454-0001-0050-38d4-b188130230d2 refund 
 ```
 
 Summary: repeat charge by saved method succeeds immediately with no buyer action; partial refund with its own receipt succeeds immediately; both receipts went `pending` → `succeeded` within the 90 s poll.
+
+## Seed run (2026-12-06, test shop)
+
+4 buyers × 4 payments, all `succeeded`, 37 150 ₽ test money in total: anna (15 570 ₽) and mikhail (10 860 ₽) in the pet shop «Хвост и Миска», olga (3 610 ₽) and sergey (7 110 ₽) in the water shop «Родник 19». Intended dates run from 2026-09-04 to 2026-12-03. Ids, items and dates: `scripts/seed-output.json`.
