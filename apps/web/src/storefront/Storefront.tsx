@@ -2,12 +2,12 @@ import { useMemo, useState } from 'react';
 import { api, auth, isMock, type Buyer, type MandateView, type Product, type ShopPublic } from '../api';
 import { contactText, pack, rub } from '../format';
 import { openExternal, tg } from '../telegram';
-import { Badge, ErrorBox, Logo, useLoad } from '../ui';
+import { ErrorBox, Icon, Logo, useLoad, type IconName } from '../ui';
 import { Inbox } from './Inbox';
-import { MandateCard } from './MandateCard';
+import { MandateCard, Stepper } from './MandateCard';
+import './storefront.css';
 
 const BUYER_KEY = 'regulyar.buyer';
-const EMOJI: Record<string, string> = { Наполнители: '🪣', 'Корм для кошек': '🐈', 'Корм для собак': '🐕', Ветдиеты: '💊', Лакомства: '🦴', Гигиена: '🧴', Аксессуары: '🧶', Вода: '💧', Оборудование: '🚰', Расходники: '🥤' };
 
 function savedBuyer(): Buyer | null {
   try {
@@ -23,10 +23,21 @@ export default function Storefront({ inviteCode }: { inviteCode: string }) {
   const [buyer, setBuyer] = useState<Buyer | null>(() => (auth.hasBuyer() ? savedBuyer() : null));
   const needsJoin = !auth.hasBuyer() || (!buyer && !auth.buyerToken());
 
-  if (shop.error) return <div className="page"><ErrorBox error={shop.error} onRetry={shop.reload} /></div>;
-  if (!shop.data) return <div className="loading">Открываем витрину…</div>;
-  if (needsJoin) return <Join shop={shop.data} inviteCode={inviteCode} onJoined={setBuyer} />;
-  return <Shop shop={shop.data} buyer={buyer} />;
+  return (
+    <div className="app">
+      {shop.error ? (
+        <div className="app-pad">
+          <ErrorBox error={shop.error} onRetry={shop.reload} />
+        </div>
+      ) : !shop.data ? (
+        <div className="loading">Открываем витрину…</div>
+      ) : needsJoin ? (
+        <Join shop={shop.data} inviteCode={inviteCode} onJoined={setBuyer} />
+      ) : (
+        <Shop shop={shop.data} buyer={buyer} />
+      )}
+    </div>
+  );
 }
 
 function Join({ shop, inviteCode, onJoined }: { shop: ShopPublic; inviteCode: string; onJoined: (b: Buyer) => void }) {
@@ -43,10 +54,7 @@ function Join({ shop, inviteCode, onJoined }: { shop: ShopPublic; inviteCode: st
     if (!isEmail && c.replace(/\D/g, '').length < 10) return setError('Укажите email или телефон — на него придёт чек');
     setBusy(true);
     try {
-      const res = await api.join(inviteCode, {
-        name: name.trim(),
-        contact: isEmail ? { email: c } : { phone: c.replace(/[^\d+]/g, '') },
-      });
+      const res = await api.join(inviteCode, { name: name.trim(), contact: isEmail ? { email: c } : { phone: c.replace(/[^\d+]/g, '') } });
       if (res.token) auth.setBuyerToken(res.token);
       localStorage.setItem(BUYER_KEY, JSON.stringify(res.buyer));
       onJoined(res.buyer);
@@ -58,56 +66,72 @@ function Join({ shop, inviteCode, onJoined }: { shop: ShopPublic; inviteCode: st
   }
 
   return (
-    <div className="page">
-      <div className="topbar"><Logo /></div>
-      <div className="hero">
+    <div className="app-pad join">
+      <Logo />
+      <div className="join-hero">
+        <p className="muted small">Вас пригласил магазин</p>
         <h1>{shop.name}</h1>
-        <p className="hint">Магазин пригласил вас в Регуляр: заказывайте как обычно, а повторные покупки — в одно «да».</p>
+        <p className="muted">Заказывайте как обычно. Когда товар будет заканчиваться, Регуляр спросит, привезти ли ещё, — одним сообщением.</p>
       </div>
-      <form className="card" onSubmit={submit}>
-        <div className="field">
-          <label htmlFor="name">Как к вам обращаться</label>
-          <input id="name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" required />
-        </div>
-        <div className="field">
-          <label htmlFor="contact">Email или телефон для чека (54-ФЗ)</label>
-          <input id="contact" value={contact} onChange={(e) => setContact(e.target.value)} autoComplete="email" required />
-        </div>
-        {error && <p style={{ color: 'var(--bad)' }}>{error}</p>}
-        <button className="btn block" disabled={busy}>Открыть витрину</button>
-        <p className="hint small" style={{ marginTop: 10 }}>Вы видите только магазины, которые вас пригласили. Это не маркетплейс и не реклама.</p>
+      <form onSubmit={submit} noValidate>
+        <label className="field">
+          <span>Как к вам обращаться</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" required />
+        </label>
+        <label className="field">
+          <span>Email или телефон для чека</span>
+          <input value={contact} onChange={(e) => setContact(e.target.value)} autoComplete="email" inputMode="email" required aria-invalid={!!error} />
+          {error ? <p className="error-text">{error}</p> : <small>Чек по 54-ФЗ придёт сюда. Рекламу не присылаем.</small>}
+        </label>
+        <button className="btn block" disabled={busy}>
+          {busy ? 'Открываем…' : 'Открыть витрину'}
+        </button>
       </form>
+      <p className="muted small join-foot">Вы видите только магазины, которые вас пригласили. Это не маркетплейс.</p>
     </div>
   );
 }
+
+type Tab = 'catalog' | 'mandates' | 'inbox';
+type CartState = Record<string, number>;
+const cartTotal = (products: Product[], cart: CartState) => products.reduce((s, p) => s + (cart[p.id] ?? 0) * p.price, 0);
 
 function Shop({ shop, buyer }: { shop: ShopPublic; buyer: Buyer | null }) {
   const products = useLoad(() => api.getProducts(shop.id), [shop.id]);
   const mandates = useLoad(() => api.getMandates(), []);
   const receiptTo = buyer ? contactText(buyer.contact) : 'ваш email или телефон';
   const paidOrder = new URLSearchParams(location.search).get('paid');
-  const [tab, setTab] = useState<'catalog' | 'mandates' | 'inbox'>(paidOrder ? 'mandates' : 'catalog');
-  const [cart, setCart] = useState<Record<string, number>>({});
+  const [tab, setTab] = useState<Tab>(paidOrder ? 'mandates' : 'catalog');
+  const [cart, setCart] = useState<CartState>({});
   const [showCart, setShowCart] = useState(false);
   const [payingElsewhere, setPayingElsewhere] = useState(false);
   const mine = mandates.data ?? [];
   const waiting = mine.filter((m) => m.status === 'proposed' || m.nextOrder?.status === 'reminded').length;
+  const count = Object.values(cart).reduce((a, b) => a + b, 0);
 
   const updateMandate = (m: MandateView) => mandates.set((list) => list?.map((x) => (x.id === m.id ? m : x)) ?? null);
+  const TABS: [Tab, string, IconName, number?][] = [
+    ['catalog', 'Витрина', 'grid'],
+    ['mandates', 'Поручения', 'repeat', waiting],
+    ['inbox', 'Сообщения', 'chat'],
+  ];
 
   return (
-    <div className="page">
-      <div className="topbar">
+    <>
+      <header className="app-head">
+        <div>
+          <h1>{shop.name}</h1>
+          <span className="muted small">в Регуляре{buyer?.name ? ` · ${buyer.name}` : ''}</span>
+        </div>
         <Logo />
-        <span className="hint small">{buyer?.name}</span>
-      </div>
-      <h1>{shop.name}</h1>
-      {payingElsewhere && (
-        <div className="card accent" role="status">
-          <b>Оплата открыта в новой вкладке.</b> После оплаты вернитесь сюда: чек придёт на {receiptTo}, а со второй покупки агент предложит поручение.
-          <div className="row" style={{ marginTop: 8 }}>
+      </header>
+
+      <main className="app-main">
+        {payingElsewhere && (
+          <div className="banner" role="status">
+            <b>Оплата открыта в новой вкладке.</b> Чек придёт на {receiptTo}. После оплаты вернитесь сюда.
             <button
-              className="btn small"
+              className="btn sm"
               onClick={() => {
                 setPayingElsewhere(false);
                 mandates.reload();
@@ -117,51 +141,72 @@ function Shop({ shop, buyer }: { shop: ShopPublic; buyer: Buyer | null }) {
               Я оплатил — обновить
             </button>
           </div>
-        </div>
-      )}
-      {paidOrder && (
-        <div className="card accent" role="status">
-          <b>Оплата прошла.</b> Чек придёт на {receiptTo}. Карта сохранена для повторных заказов — списываем только после
-          вашего «Подтверждаю».
-        </div>
-      )}
-      <div className="tabs" role="tablist">
-        <button role="tab" aria-selected={tab === 'catalog'} className={tab === 'catalog' ? 'on' : ''} onClick={() => setTab('catalog')}>
-          Витрина
-        </button>
-        <button role="tab" aria-selected={tab === 'mandates'} className={tab === 'mandates' ? 'on' : ''} onClick={() => setTab('mandates')}>
-          Поручения{waiting > 0 && ` · ${waiting}`}
-        </button>
-        <button role="tab" aria-selected={tab === 'inbox'} className={tab === 'inbox' ? 'on' : ''} onClick={() => setTab('inbox')}>
-          Сообщения
-        </button>
-      </div>
+        )}
+        {paidOrder && (
+          <div className="banner ok" role="status">
+            <b>Оплата прошла.</b> Чек придёт на {receiptTo}. Способ оплаты сохранён: списываем только после вашего «Подтверждаю».
+          </div>
+        )}
 
-      {tab === 'inbox' && <Inbox onAction={mandates.reload} />}
-
-      {tab === 'catalog' &&
-        (products.error ? (
-          <ErrorBox error={products.error} onRetry={products.reload} />
-        ) : !products.data ? (
-          <div className="loading">Загружаем товары…</div>
-        ) : (
-          <Catalog products={products.data} cart={cart} setCart={setCart} />
-        ))}
-
-      {tab === 'mandates' && (
-        <section>
-          <h2>Мои поручения</h2>
-          <p className="hint small">Все ваши поручения во всех магазинах — в одном месте. Без вашего ответа ничего не списываем.</p>
-          {mandates.error && <ErrorBox error={mandates.error} onRetry={mandates.reload} />}
-          {!mandates.data && !mandates.error && <div className="loading">Загружаем…</div>}
-          {mandates.data?.length === 0 && (
-            <div className="card hint">Пока поручений нет. После второй покупки одного и того же товара агент сам предложит привозить его вовремя.</div>
-          )}
-          {mine.map((m) => (
-            <MandateCard key={m.id} mandate={m} onChange={updateMandate} />
+        {tab === 'catalog' &&
+          (products.error ? (
+            <ErrorBox error={products.error} onRetry={products.reload} />
+          ) : !products.data ? (
+            <div className="loading">Загружаем товары…</div>
+          ) : (
+            <Catalog products={products.data} cart={cart} setCart={setCart} />
           ))}
-        </section>
+
+        {tab === 'mandates' && (
+          <section aria-label="Мои поручения">
+            <h2 className="section-title">Мои поручения</h2>
+            <p className="muted small section-sub">Все магазины в одном месте. Без вашего ответа ничего не списываем.</p>
+            {mandates.error && <ErrorBox error={mandates.error} onRetry={mandates.reload} />}
+            {!mandates.data && !mandates.error && <div className="loading">Загружаем…</div>}
+            {mandates.data?.length === 0 && (
+              <div className="empty">
+                <Icon name="repeat" size={22} />
+                <p>Поручений пока нет. После второй покупки одного товара агент сам предложит привозить его вовремя.</p>
+                <button className="btn sm secondary" onClick={() => setTab('catalog')}>
+                  К витрине
+                </button>
+              </div>
+            )}
+            <div className="stack">
+              {mine.map((m) => (
+                <MandateCard key={m.id} mandate={m} onChange={updateMandate} />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {tab === 'inbox' && <Inbox onAction={mandates.reload} />}
+      </main>
+
+      {count > 0 && tab === 'catalog' && !showCart && (
+        <div className="cartbar">
+          <div className="cartbar-inner">
+            <span>
+              {count} шт · <b className="num">{rub(cartTotal(products.data ?? [], cart))}</b>
+            </span>
+            <button className="btn sm" onClick={() => setShowCart(true)}>
+              Оформить
+            </button>
+          </div>
+        </div>
       )}
+
+      <nav className="tabbar" aria-label="Разделы">
+        {TABS.map(([id, label, icon, badge]) => (
+          <button key={id} className={tab === id ? 'on' : ''} aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>
+            <span className="tabbar-ico">
+              <Icon name={icon} size={22} />
+              {!!badge && <i>{badge}</i>}
+            </span>
+            {label}
+          </button>
+        ))}
+      </nav>
 
       {showCart && products.data && (
         <Cart
@@ -178,14 +223,9 @@ function Shop({ shop, buyer }: { shop: ShopPublic; buyer: Buyer | null }) {
           }}
         />
       )}
-      <CartBar products={products.data ?? []} cart={cart} onOpen={() => setShowCart(true)} hidden={showCart || tab !== 'catalog'} />
-    </div>
+    </>
   );
 }
-
-type CartState = Record<string, number>;
-const cartTotal = (products: Product[], cart: CartState) =>
-  products.reduce((s, p) => s + (cart[p.id] ?? 0) * p.price, 0);
 
 function Catalog({ products, cart, setCart }: { products: Product[]; cart: CartState; setCart: (c: CartState) => void }) {
   const [q, setQ] = useState('');
@@ -193,61 +233,53 @@ function Catalog({ products, cart, setCart }: { products: Product[]; cart: CartS
   const cats = useMemo(() => [...new Set(products.map((p) => p.category))], [products]);
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = products.filter((p) => (!cat || p.category === cat) && words.every((w) => p.title.toLowerCase().includes(w)));
+  const set = (id: string, v: number) => {
+    const next = { ...cart, [id]: v };
+    if (v <= 0) delete next[id];
+    setCart(next);
+  };
 
   return (
-    <section>
-      <input type="search" placeholder="Поиск: наполнитель, корм 4 кг…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Поиск по каталогу" />
-      <div className="chips" style={{ margin: '10px 0' }}>
-        <button className={`chip ${cat === null ? 'on' : ''}`} onClick={() => setCat(null)}>Все</button>
+    <section aria-label="Витрина">
+      <label className="search">
+        <Icon name="search" />
+        <input type="search" placeholder="Наполнитель, корм 4 кг…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Поиск по каталогу" />
+      </label>
+      <div className="chips" role="group" aria-label="Категории">
+        <button className={cat === null ? 'on' : ''} aria-pressed={cat === null} onClick={() => setCat(null)}>
+          Все
+        </button>
         {cats.map((c) => (
-          <button key={c} className={`chip ${cat === c ? 'on' : ''}`} onClick={() => setCat(c)}>{c}</button>
+          <button key={c} className={cat === c ? 'on' : ''} aria-pressed={cat === c} onClick={() => setCat(c)}>
+            {c}
+          </button>
         ))}
       </div>
-      {shown.length === 0 && <p className="hint">Ничего не нашли. Попробуйте другое слово.</p>}
-      <div className="products">
+      {shown.length === 0 && <p className="muted empty-line">Ничего не нашли. Попробуйте другое слово.</p>}
+      <ul className="products">
         {shown.map((p) => (
-          <div key={p.id} className="product">
-            <div className="thumb" aria-hidden>{EMOJI[p.category] ?? '📦'}</div>
-            <div className="title">{p.title}</div>
-            <div className="row small">
-              {p.packSize && <Badge kind="muted">{pack(p.packSize)}</Badge>}
-              {!p.inStock && <Badge kind="warn">Нет в наличии</Badge>}
+          <li key={p.id} className={p.inStock ? '' : 'out'}>
+            <span className="pack num" aria-hidden>
+              {pack(p.packSize) || '1 шт'}
+            </span>
+            <div className="product-main">
+              <span className="product-title">{p.title}</span>
+              <span className="muted small">{p.inStock ? p.category : 'Нет в наличии'}</span>
             </div>
-            <span className="price num">{rub(p.price)}</span>
-            {cart[p.id] ? (
-              <Qty value={cart[p.id]} label={p.title} onChange={(v) => setCart({ ...cart, [p.id]: v })} />
-            ) : (
-              <button className="btn small block" disabled={!p.inStock} onClick={() => setCart({ ...cart, [p.id]: 1 })}>
-                В корзину
-              </button>
-            )}
-          </div>
+            <div className="product-buy">
+              <b className="num">{rub(p.price)}</b>
+              {cart[p.id] ? (
+                <Stepper value={cart[p.id]} label={p.title} onChange={(v) => set(p.id, v)} />
+              ) : (
+                <button className="add" disabled={!p.inStock} onClick={() => set(p.id, 1)} aria-label={`В корзину: ${p.title}`}>
+                  <Icon name="plus" size={18} />
+                </button>
+              )}
+            </div>
+          </li>
         ))}
-      </div>
+      </ul>
     </section>
-  );
-}
-
-function Qty({ value, label, onChange }: { value: number; label: string; onChange: (v: number) => void }) {
-  return (
-    <span className="qty">
-      <button aria-label={`Меньше: ${label}`} onClick={() => onChange(value - 1)}>−</button>
-      <span className="num">{value}</span>
-      <button aria-label={`Больше: ${label}`} onClick={() => onChange(value + 1)}>+</button>
-    </span>
-  );
-}
-
-function CartBar({ products, cart, onOpen, hidden }: { products: Product[]; cart: CartState; onOpen: () => void; hidden: boolean }) {
-  const count = Object.values(cart).reduce((a, b) => a + b, 0);
-  if (!count || hidden) return null;
-  return (
-    <div className="cartbar">
-      <div className="inner">
-        <span>{count} шт · <b className="num">{rub(cartTotal(products, cart))}</b></span>
-        <button className="btn" onClick={onOpen}>Корзина</button>
-      </div>
-    </div>
   );
 }
 
@@ -262,6 +294,7 @@ function Cart(props: {
 }) {
   const { shop, receiptTo, products, cart, setCart, onClose, onPayingElsewhere } = props;
   const lines = products.filter((p) => cart[p.id] > 0);
+  const total = cartTotal(products, cart);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (id: string, v: number) => {
@@ -287,33 +320,30 @@ function Cart(props: {
   }
 
   return (
-    <section className="card accent" style={{ marginTop: 16 }} aria-label="Корзина">
-      <div className="spread">
-        <h2>Корзина</h2>
-        <button className="btn ghost small" onClick={onClose}>Свернуть</button>
-      </div>
-      {lines.length === 0 && <p className="hint">Корзина пуста.</p>}
-      {lines.map((p) => (
-        <div key={p.id} className="spread small" style={{ padding: '8px 0', borderBottom: '1px solid var(--line)' }}>
-          <span>{p.title}</span>
-          <span className="row" style={{ flexWrap: 'nowrap' }}>
-            <Qty value={cart[p.id]} label={p.title} onChange={(v) => set(p.id, v)} />
-            <b className="num" style={{ minWidth: 80, textAlign: 'right' }}>{rub(p.price * cart[p.id])}</b>
-          </span>
+    <div className="sheet-wrap" onClick={onClose}>
+      <section className="sheet" role="dialog" aria-modal="true" aria-label="Корзина" onClick={(e) => e.stopPropagation()}>
+        <div className="spread">
+          <h2>Корзина</h2>
+          <button className="icon-btn" onClick={onClose} aria-label="Закрыть корзину">
+            <Icon name="x" />
+          </button>
         </div>
-      ))}
-      <div className="spread" style={{ margin: '12px 0' }}>
-        <b>Итого</b>
-        <b className="num">{rub(cartTotal(products, cart))}</b>
-      </div>
-      {error && <p style={{ color: 'var(--bad)' }}>{error}</p>}
-      <button className="btn block" disabled={busy || lines.length === 0} onClick={pay}>
-        {busy ? 'Переходим к оплате…' : 'Оплатить через ЮKassa'}
-      </button>
-      <p className="hint small" style={{ marginTop: 8 }}>
-        Оплата на странице ЮKassa, чек придёт на {receiptTo}. Способ оплаты сохранится для повторных заказов, но
-        каждое списание вы подтверждаете сами.
-      </p>
-    </section>
+        {lines.length === 0 && <p className="muted">Корзина пуста.</p>}
+        <ul className="cart-lines">
+          {lines.map((p) => (
+            <li key={p.id}>
+              <span>{p.title}</span>
+              <Stepper value={cart[p.id]} label={p.title} onChange={(v) => set(p.id, v)} />
+              <b className="num">{rub(p.price * cart[p.id])}</b>
+            </li>
+          ))}
+        </ul>
+        {error && <p className="error-text">{error}</p>}
+        <button className="btn block" disabled={busy || lines.length === 0} onClick={pay}>
+          {busy ? 'Переходим к оплате…' : `Оплатить ${rub(total)}`}
+        </button>
+        <p className="muted small">Оплата на странице ЮKassa, чек придёт на {receiptTo}. Способ оплаты сохранится для повторных заказов, но каждое списание вы подтверждаете сами.</p>
+      </section>
+    </div>
   );
 }

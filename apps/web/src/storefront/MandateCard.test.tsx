@@ -22,10 +22,10 @@ function setup(mandate: MandateView = active()) {
 
 describe('MandateCard reminder actions', () => {
   it.each([
-    ['Подтверждаю', 'confirm'],
+    [/^Подтвердить 5\s470\s₽$/, 'confirm'],
     ['Раньше', 'earlier'],
     ['Пропустить', 'skip'],
-  ])('«%s» sends %s for the next order', async (label, action) => {
+  ])('%s sends %s for the next order', async (label, action) => {
     const { client, onChange } = setup();
     fireEvent.click(screen.getByRole('button', { name: label }));
     await waitFor(() => expect(client.orderAction).toHaveBeenCalledWith('order_next_anna', action, undefined));
@@ -66,7 +66,7 @@ describe('MandateCard reminder actions', () => {
   it('a proposed mandate offers only accept / decline', () => {
     setup(initialMandates()[1]);
     expect(screen.getByRole('button', { name: 'Создать поручение' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Подтверждаю' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Подтвердить/ })).toBeNull();
   });
 });
 

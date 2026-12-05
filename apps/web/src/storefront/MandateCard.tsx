@@ -1,31 +1,24 @@
 import { useState } from 'react';
 import { api as defaultApi, type Api, type MandateView, type OrderAction } from '../api';
-import { date, days, pack, rub } from '../format';
+import { date, days, rub } from '../format';
 import { openExternal } from '../telegram';
-import { Badge } from '../ui';
+import { Icon, Tag, type TagKind } from '../ui';
 
-const STATUS: Record<MandateView['status'], [string, 'ok' | 'warn' | 'muted']> = {
+const STATUS: Record<MandateView['status'], [string, TagKind]> = {
   active: ['Действует', 'ok'],
-  proposed: ['Предложение', 'warn'],
+  proposed: ['Предложение', 'violet'],
   paused: ['На паузе', 'muted'],
   cancelled: ['Отменено', 'muted'],
 };
 
 type Client = Pick<Api, 'orderAction' | 'mandate'>;
+type Mode = 'idle' | 'postpone' | 'cart' | 'cancel';
 
-/** «Поручение» with the reminder actions. Every money action goes to the server; the card only shows the result. */
-export function MandateCard({
-  mandate,
-  onChange,
-  client = defaultApi,
-}: {
-  mandate: MandateView;
-  onChange: (m: MandateView) => void;
-  client?: Client;
-}) {
+/** «Поручение»: one primary action (confirm the next order), the rest stays quiet. Money decisions are the server's. */
+export function MandateCard({ mandate, onChange, client = defaultApi }: { mandate: MandateView; onChange: (m: MandateView) => void; client?: Client }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [mode, setMode] = useState<'idle' | 'postpone' | 'cart' | 'cancel'>('idle');
+  const [mode, setMode] = useState<Mode>('idle');
   const [qty, setQty] = useState<Record<string, number>>({});
   const m = mandate;
   const next = m.nextOrder;
@@ -49,187 +42,195 @@ export function MandateCard({
     }
   }
   const act = (action: OrderAction, d?: number) => next && run(() => client.orderAction(next.id, action, d));
+  const toggle = (to: Mode) => setMode(mode === to ? 'idle' : to);
 
   return (
-    <article className="card" aria-label={`Поручение ${m.shop.name}`}>
-      <div className="spread">
-        <div>
-          <h3>{m.shop.name}</h3>
-          <div className="hint small">Каждые ~{days(m.estimate.intervalDays)}</div>
-        </div>
-        <Badge kind={STATUS[m.status][1]}>{STATUS[m.status][0]}</Badge>
-      </div>
+    <article className="mandate" aria-label={`Поручение ${m.shop.name}`}>
+      <header className="spread">
+        <h3>{m.shop.name}</h3>
+        <Tag kind={STATUS[m.status][1]}>{STATUS[m.status][0]}</Tag>
+      </header>
 
-      <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: '12px 0' }}>
+      {next && m.status !== 'cancelled' ? (
+        <div className="mandate-next">
+          <span className="muted small">{m.status === 'proposed' ? 'Первый заказ' : 'Следующий заказ'}</span>
+          <p className="mandate-date num">
+            <b>{date(next.scheduledFor)}</b> · <b>{rub(next.total)}</b>
+          </p>
+          {next.status === 'reminded' && <p className="small hint-warn">Ждём ваш ответ — без него ничего не спишем.</p>}
+        </div>
+      ) : (
+        m.status !== 'cancelled' && <p className="muted small">Каждые ~{days(m.estimate.intervalDays)}</p>
+      )}
+
+      <ul className="mandate-items">
         {m.items.map((i) => (
-          <li key={i.productId} className="spread small">
-            <span>
-              {i.title}
-              {i.packSize && <span className="hint"> · {pack(i.packSize)}</span>}
-            </span>
-            <span className="num" style={{ whiteSpace: 'nowrap' }}>
+          <li key={i.productId}>
+            <span>{i.title}</span>
+            <span className="num nowrap muted">
               {i.qty} × {rub(i.price)}
             </span>
           </li>
         ))}
       </ul>
 
-      {next && m.status !== 'cancelled' && (
-        <p>
-          Следующий заказ: <b>{date(next.scheduledFor)}</b> · <b className="num">{rub(next.total)}</b>
-          {next.status === 'reminded' && <span className="hint small"> — ждём ваш ответ, без него ничего не спишем</span>}
-        </p>
-      )}
-
-      <div className="small" data-testid="budget">
-        <div>
-          Бюджет: до <b>{rub(m.budgetPerOrder)}</b> за раз · <b>{rub(m.budgetPerMonth)}</b> в месяц
-        </div>
-        <div className="hint">
-          В этом месяце списано {rub(m.monthSpent)} из {rub(m.budgetPerMonth)}
+      <div className="mandate-budget" data-testid="budget">
+        <div className="spread small">
+          <span>
+            Бюджет: до <b>{rub(m.budgetPerOrder)}</b> за раз
+          </span>
+          <span className="muted">{rub(m.budgetPerMonth)} в месяц</span>
         </div>
         <div className={`meter ${overMonth ? 'over' : ''}`} aria-hidden>
           <i style={{ width: `${monthPct}%` }} />
         </div>
-        {(overOrder || overMonth) && (
-          <p className="small" style={{ color: 'var(--warn)', marginTop: 6 }}>
-            Сумма выходит за бюджет — не спишем, пришлём ссылку на оплату.
-          </p>
-        )}
+        <span className="muted small">
+          В этом месяце списано {rub(m.monthSpent)} из {rub(m.budgetPerMonth)}
+        </span>
+        {(overOrder || overMonth) && <p className="small hint-warn">Сумма выходит за бюджет — не спишем, пришлём ссылку на оплату.</p>}
         {next?.confirmationUrl && (
-          <button className="btn small" style={{ marginTop: 6 }} onClick={() => openExternal(next.confirmationUrl!)}>
+          <button className="btn sm block" onClick={() => openExternal(next.confirmationUrl!)}>
             Оплатить по ссылке {rub(next.total)}
           </button>
         )}
       </div>
 
-      <details style={{ margin: '10px 0' }}>
-        <summary>Как посчитали интервал</summary>
-        <p style={{ marginTop: 8 }}>{m.estimate.explanation}</p>
-        <p className="hint small">
-          Покупок в расчёте: {m.estimate.basedOn} · уверенность {Math.round(m.estimate.confidence * 100)}%. Считает код по вашим
-          покупкам и ответам, а не ИИ; суммы и списания ИИ не решает.
-        </p>
-      </details>
+      <p className="mandate-why small">
+        <Icon name="repeat" size={16} />
+        <span>
+          <b>Как посчитали интервал.</b> {m.estimate.explanation} <span className="muted">Покупок в расчёте: {m.estimate.basedOn}. Суммы и списания решает код, не ИИ.</span>
+        </span>
+      </p>
 
       {message && (
-        <p className="card small" role="status" style={{ background: 'var(--bg)', margin: '8px 0' }}>
+        <p className="mandate-msg small" role="status">
           {message}
         </p>
       )}
 
       {m.status === 'proposed' && (
-        <div className="row">
-          <button className="btn" disabled={busy} onClick={() => run(() => client.mandate(m.id, 'accept'), 'Поручение создано. За 3 дня до даты спросим, как запасы.')}>
+        <div className="mandate-actions">
+          <button className="btn block" disabled={busy} onClick={() => run(() => client.mandate(m.id, 'accept'), 'Поручение создано. За 3 дня до даты спросим, как запасы.')}>
             Создать поручение
           </button>
-          <button className="btn ghost" disabled={busy} onClick={() => run(() => client.mandate(m.id, 'cancel'), 'Хорошо, не предлагаем.')}>
+          <button className="linkbtn" disabled={busy} onClick={() => run(() => client.mandate(m.id, 'cancel'), 'Хорошо, не предлагаем.')}>
             Не нужно
           </button>
         </div>
       )}
 
       {m.status === 'paused' && (
-        <button className="btn" disabled={busy} onClick={() => run(() => client.mandate(m.id, 'pause'), 'Поручение снова действует.')}>
-          Возобновить
-        </button>
-      )}
-
-      {m.status === 'active' && next && mode === 'idle' && (
-        <div className="actions">
-          <button className="btn primary" disabled={busy} onClick={() => act('confirm')}>
-            Подтверждаю
-          </button>
-          <button className="btn soft" disabled={busy} onClick={() => act('earlier')}>
-            Раньше
-          </button>
-          <button className="btn soft" disabled={busy} onClick={() => setMode('postpone')}>
-            Перенести
-          </button>
-          <button className="btn soft" disabled={busy} onClick={() => act('skip')}>
-            Пропустить
-          </button>
-          <button
-            className="btn soft"
-            disabled={busy}
-            onClick={() => {
-              setQty(Object.fromEntries(m.items.map((i) => [i.productId, i.qty])));
-              setMode('cart');
-            }}
-          >
-            Поправить корзину
-          </button>
-          <button className="btn danger" disabled={busy} onClick={() => setMode('cancel')} style={{ gridColumn: '1 / -1' }}>
-            Отменить поручение
+        <div className="mandate-actions">
+          <button className="btn block" disabled={busy} onClick={() => run(() => client.mandate(m.id, 'pause'), 'Поручение снова действует.')}>
+            Возобновить
           </button>
         </div>
       )}
 
-      {mode === 'postpone' && (
-        <div className="stack">
-          <p className="small">На сколько перенести?</p>
-          <div className="row">
-            {[3, 7, 14].map((d) => (
-              <button key={d} className="btn soft" disabled={busy} onClick={() => act('postpone', d)}>
-                на {days(d)}
-              </button>
-            ))}
-            <button className="btn ghost" onClick={() => setMode('idle')}>
-              Назад
+      {m.status === 'active' && next && (
+        <div className="mandate-actions">
+          <button className="btn block" disabled={busy} onClick={() => act('confirm')}>
+            Подтвердить {rub(next.total)}
+          </button>
+          <div className="seg" role="group" aria-label="Другие действия">
+            <button disabled={busy} onClick={() => act('earlier')}>
+              Раньше
             </button>
-          </div>
-        </div>
-      )}
-
-      {mode === 'cart' && (
-        <div className="stack">
-          {m.items.map((i) => (
-            <div key={i.productId} className="spread small">
-              <span>{i.title}</span>
-              <span className="qty">
-                <button aria-label={`Меньше: ${i.title}`} onClick={() => setQty({ ...qty, [i.productId]: Math.max(0, (qty[i.productId] ?? 0) - 1) })}>
-                  −
-                </button>
-                <span className="num">{qty[i.productId] ?? 0}</span>
-                <button aria-label={`Больше: ${i.title}`} onClick={() => setQty({ ...qty, [i.productId]: (qty[i.productId] ?? 0) + 1 })}>
-                  +
-                </button>
-              </span>
-            </div>
-          ))}
-          <div className="row">
+            <button disabled={busy} aria-pressed={mode === 'postpone'} onClick={() => toggle('postpone')}>
+              Перенести
+            </button>
+            <button disabled={busy} onClick={() => act('skip')}>
+              Пропустить
+            </button>
             <button
-              className="btn"
               disabled={busy}
-              onClick={() =>
-                run(
-                  () => client.mandate(m.id, 'edit', { items: Object.entries(qty).map(([productId, q]) => ({ productId, qty: q })) }),
-                  'Корзина обновлена. Интервал пересчитаем по новому количеству.',
-                )
-              }
+              aria-pressed={mode === 'cart'}
+              aria-label="Поправить корзину"
+              onClick={() => {
+                setQty(Object.fromEntries(m.items.map((i) => [i.productId, i.qty])));
+                toggle('cart');
+              }}
             >
-              Сохранить
-            </button>
-            <button className="btn ghost" onClick={() => setMode('idle')}>
-              Назад
+              Корзина
             </button>
           </div>
-        </div>
-      )}
 
-      {mode === 'cancel' && (
-        <div className="stack">
-          <p className="small">Отменить поручение? Сохранённый способ оплаты больше не будет использоваться.</p>
-          <div className="row">
-            <button className="btn danger" disabled={busy} onClick={() => run(() => client.mandate(m.id, 'cancel'), 'Поручение отменено. Списаний больше не будет.')}>
-              Да, отменить
+          {mode === 'postpone' && (
+            <div className="seg" role="group" aria-label="На сколько перенести">
+              {[3, 7, 14].map((d) => (
+                <button key={d} disabled={busy} onClick={() => act('postpone', d)}>
+                  на {days(d)}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {mode === 'cart' && (
+            <div className="mandate-cart">
+              {m.items.map((i) => (
+                <div key={i.productId} className="spread small">
+                  <span>{i.title}</span>
+                  <Stepper
+                    value={qty[i.productId] ?? 0}
+                    label={i.title}
+                    min={0}
+                    onChange={(v) => setQty({ ...qty, [i.productId]: v })}
+                  />
+                </div>
+              ))}
+              <div className="row">
+                <button
+                  className="btn sm"
+                  disabled={busy}
+                  onClick={() =>
+                    run(
+                      () => client.mandate(m.id, 'edit', { items: Object.entries(qty).map(([productId, q]) => ({ productId, qty: q })) }),
+                      'Корзина обновлена. Интервал пересчитаем по новому количеству.',
+                    )
+                  }
+                >
+                  Сохранить
+                </button>
+                <button className="linkbtn" onClick={() => setMode('idle')}>
+                  Отмена
+                </button>
+              </div>
+            </div>
+          )}
+
+          {mode === 'cancel' ? (
+            <div className="mandate-cancel small">
+              <p>Отменить поручение? Сохранённый способ оплаты больше не будет использоваться.</p>
+              <div className="row">
+                <button className="btn sm secondary" style={{ color: 'var(--bad)' }} disabled={busy} onClick={() => run(() => client.mandate(m.id, 'cancel'), 'Поручение отменено. Списаний больше не будет.')}>
+                  Да, отменить
+                </button>
+                <button className="linkbtn" onClick={() => setMode('idle')}>
+                  Оставить
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button className="linkbtn danger small center" onClick={() => setMode('cancel')}>
+              Отменить поручение
             </button>
-            <button className="btn ghost" onClick={() => setMode('idle')}>
-              Оставить
-            </button>
-          </div>
+          )}
         </div>
       )}
     </article>
+  );
+}
+
+export function Stepper({ value, label, min = 0, onChange }: { value: number; label: string; min?: number; onChange: (v: number) => void }) {
+  return (
+    <span className="stepper-ctl">
+      <button aria-label={`Меньше: ${label}`} onClick={() => onChange(Math.max(min, value - 1))}>
+        <Icon name="minus" size={16} />
+      </button>
+      <span className="num">{value}</span>
+      <button aria-label={`Больше: ${label}`} onClick={() => onChange(value + 1)}>
+        <Icon name="plus" size={16} />
+      </button>
+    </span>
   );
 }
