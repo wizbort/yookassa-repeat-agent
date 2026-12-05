@@ -2,19 +2,33 @@ import { useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ApiError, api, auth, isMock, withDemoFallback, type Dashboard, type OrderView } from '../api';
 import { date, dateTime, days, rub } from '../format';
-import { Badge, ErrorBox, Link, Logo, useLoad } from '../ui';
+import { ErrorBox, Icon, Link, Logo, Tag, useLoad, type IconName, type TagKind } from '../ui';
 import { InviteCard } from './InviteCard';
+import './cabinet.css';
 
-const ORDER_STATUS: Record<string, [string, 'ok' | 'warn' | 'muted']> = {
+const ORDER_STATUS: Record<string, [string, TagKind]> = {
   scheduled: ['Запланирован', 'muted'],
   reminded: ['Ждём ответа', 'warn'],
+  confirmed: ['Подтверждён', 'violet'],
+  stock_confirmed: ['Наличие есть', 'ok'],
   charging: ['Списываем', 'warn'],
-  confirmed: ['Подтверждён покупателем', 'ok'],
-  stock_confirmed: ['Наличие подтверждено', 'ok'],
   paid: ['Оплачен', 'ok'],
-  invoiced: ['Ссылка на оплату', 'warn'],
+  invoiced: ['Ссылка на оплату', 'violet'],
+  skipped: ['Пропущен', 'muted'],
+  cancelled: ['Отменён', 'muted'],
+  refunded: ['Возврат', 'muted'],
+  failed: ['Не списалось', 'warn'],
 };
-const MANDATE: Record<string, string> = { active: 'действует', proposed: 'предложено', paused: 'пауза', cancelled: 'отменено' };
+const MANDATE: Record<string, [string, TagKind]> = { active: ['действует', 'ok'], proposed: ['предложено', 'violet'], paused: ['пауза', 'muted'], cancelled: ['отменено', 'muted'] };
+const ACTOR: Record<string, string> = { agent: 'Агент', buyer: 'Покупатель', shop: 'Магазин', system: 'Система' };
+
+const NAV: [string, string, IconName][] = [
+  ['overview', 'Обзор', 'chart'],
+  ['orders', 'Заказы', 'list'],
+  ['buyers', 'Покупатели', 'users'],
+  ['invite', 'Приглашение', 'link'],
+  ['log', 'Журнал агента', 'bolt'],
+];
 
 /** `/shop/demo` is the public, read-only cabinet of the seeded demo shop; other ids need the shop's admin key. */
 export default function Cabinet({ shopId }: { shopId: string }) {
@@ -32,26 +46,31 @@ export default function Cabinet({ shopId }: { shopId: string }) {
 function AdminLogin({ shopId, onSaved, error }: { shopId: string; onSaved: (k: string) => void; error?: string }) {
   const [value, setValue] = useState('');
   return (
-    <div className="page">
-      <div className="topbar"><Logo /></div>
+    <div className="narrow">
+      <Logo />
       <form
-        className="card"
+        className="panel"
+        style={{ marginTop: 32 }}
         onSubmit={(e) => {
           e.preventDefault();
           auth.setAdminToken(shopId, value.trim());
           onSaved(value.trim());
         }}
       >
-        <h2>Вход в кабинет магазина</h2>
-        <p className="hint small">Вставьте ключ доступа, который показали один раз при подключении магазина.</p>
-        {error && <p style={{ color: 'var(--bad)' }}>{error}</p>}
-        <div className="field">
-          <label htmlFor="admin-key">Ключ доступа</label>
-          <input id="admin-key" type="password" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" required />
-        </div>
+        <h1 style={{ fontSize: 22, marginBottom: 6 }}>Вход в кабинет магазина</h1>
+        <p className="muted small" style={{ marginBottom: 18 }}>
+          Вставьте ключ доступа, который показали один раз при подключении магазина.
+        </p>
+        <label className="field">
+          <span>Ключ доступа</span>
+          <input type="password" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" required aria-invalid={!!error} />
+          {error && <p className="error-text">{error}</p>}
+        </label>
         <div className="row">
           <button className="btn">Войти</button>
-          <Link to="/shop/demo" className="btn ghost">Посмотреть демо-кабинет</Link>
+          <Link to="/shop/demo" className="btn ghost">
+            Открыть демо-кабинет
+          </Link>
         </div>
       </form>
     </div>
@@ -70,114 +89,192 @@ function CabinetView({ shopId, demo, onUnauthorized }: { shopId: string; demo: b
           }),
     [shopId, demo],
   );
-  if (dash.error) return <div className="page"><ErrorBox error={dash.error} onRetry={dash.reload} /></div>;
+  if (dash.error) return <div className="narrow"><ErrorBox error={dash.error} onRetry={dash.reload} /></div>;
   if (!dash.data) return <div className="loading">Собираем данные магазина…</div>;
   const d = dash.data;
+  const withMandate = d.regularBuyers.filter((b) => b.mandateStatus === 'active').length;
 
   return (
-    <div className="page wide">
-      <div className="topbar">
+    <div className="cab">
+      <aside className="cab-side">
         <Logo />
-        <div className="row">
-          <Link to={`/s/${encodeURIComponent(d.shop.inviteCode)}`} className="btn ghost small">Витрина</Link>
-          <Link to="/shop/new" className="btn soft small">+ Магазин</Link>
+        <div className="cab-shop">
+          <span className="muted small">Магазин</span>
+          <b>{d.shop.name}</b>
+          {demo && (
+            <div className="cab-switch" role="group" aria-label="Демо-магазин">
+              <a href="/shop/demo?shop=hvost" aria-current={demoShop() === 'hvost' ? 'page' : undefined}>Хвост и Миска</a>
+              <a href="/shop/demo?shop=rodnik" aria-current={demoShop() === 'rodnik' ? 'page' : undefined}>Родник 19</a>
+            </div>
+          )}
         </div>
-      </div>
-      <h1>{d.shop.name}</h1>
-      {demo && (
-        <div className="card small" role="status">
-          <Badge kind="sim">демо</Badge> Кабинет демо-магазина только для просмотра: контакты покупателей скрыты, токены не показываются.
-          {offline && ' Сервер недоступен — показываем сохранённую копию с примерными данными.'}
-          <div className="row" style={{ marginTop: 8 }}>
-            <a href="/shop/demo?shop=hvost" className={`chip ${demoShop() === 'hvost' ? 'on' : ''}`}>Хвост и Миска</a>
-            <a href="/shop/demo?shop=rodnik" className={`chip ${demoShop() === 'rodnik' ? 'on' : ''}`}>Родник 19</a>
+        <nav aria-label="Разделы кабинета">
+          {NAV.map(([id, label, icon]) => (
+            <a key={id} href={`#${id}`}>
+              <Icon name={icon} />
+              {label}
+            </a>
+          ))}
+        </nav>
+        <div className="cab-side-foot">
+          <Link to={`/s/${encodeURIComponent(d.shop.inviteCode)}`}>Витрина покупателя</Link>
+          <Link to="/shop/new">Подключить магазин</Link>
+        </div>
+      </aside>
+
+      <main className="cab-main">
+        {demo && (
+          <p className="cab-note small" role="status">
+            <Tag kind="sim">Демо</Tag> Кабинет демо-магазина только для просмотра: контакты покупателей скрыты, токены не показываются.
+            {offline && ' Сервер недоступен — показана сохранённая копия с примерными данными.'}
+          </p>
+        )}
+        <header className="cab-head" id="overview">
+          <div>
+            <h1>{d.shop.name}</h1>
+            <p className="muted small">
+              {d.shop.stockMode === 'auto' ? 'Наличие подтверждает склад автоматически' : 'Наличие вы подтверждаете вручную до списания'}
+            </p>
           </div>
-        </div>
-      )}
-      <p className="hint">
-        Наличие: {d.shop.stockMode === 'auto' ? 'подтверждается автоматически по складу' : 'подтверждаете вы вручную до списания'}
-      </p>
+        </header>
 
-      <div className="kpis">
-        <div className="kpi"><span className="hint small">Покупатели с регулярным спросом</span><b>{d.regularBuyers.length}</b></div>
-        <div className="kpi"><span className="hint small">Выручка по поручениям, 30 дней</span><b>{rub(d.forecastRevenue)}</b></div>
-        <div className="kpi"><span className="hint small">Заказов впереди</span><b>{d.forecast.reduce((s, f) => s + f.orders, 0)}</b></div>
-        <div className="kpi"><span className="hint small">Ждут подтверждения наличия</span><b>{d.pendingStock.length}</b></div>
-      </div>
-
-      {d.pendingStock.length > 0 && <PendingStock shopId={d.shop.id} orders={d.pendingStock} readOnly={demo} />}
-
-      {d.lostByStockTimeout && d.lostByStockTimeout.orders > 0 && (
-        <section className="card" style={{ borderColor: 'var(--warn)' }}>
-          <h2>Недополученная выручка: {rub(d.lostByStockTimeout.revenue)}</h2>
-          <p className="small">{d.lostByStockTimeout.text}</p>
+        <section className="cab-kpis" aria-label="Главное">
+          <div>
+            <span>Покупателей с поручением</span>
+            <b className="num">{withMandate}</b>
+            <small className="muted">ещё {d.regularBuyers.length - withMandate} с регулярным спросом</small>
+          </div>
+          <div>
+            <span>Выручка по поручениям, 30 дней</span>
+            <b className="num">{rub(d.forecastRevenue)}</b>
+            <small className="muted">{d.forecast.reduce((s, f) => s + f.orders, 0)} заказов впереди</small>
+          </div>
+          <div className={d.pendingStock.length ? 'attn' : ''}>
+            <span>Ждут подтверждения наличия</span>
+            <b className="num">{d.pendingStock.length}</b>
+            <small className="muted">{d.pendingStock.length ? 'без подтверждения заказ отменится' : 'всё подтверждено'}</small>
+          </div>
         </section>
-      )}
 
-      <div className="grid two">
-        <section className="card">
-          <h2>Прогноз выручки по поручениям, 30 дней</h2>
-          <ForecastChart data={d.forecast} />
-          <p className="hint small">Поручения известны заранее, поэтому прогноз — не угадывание, а сумма запланированных заказов.</p>
-        </section>
-        <section className="card">
-          <h2>Что понадобится на складе</h2>
-          <table>
-            <thead><tr><th>Товар</th><th>Нужно за 30 дн.</th><th>{d.forecastDemand.some((r) => r.inStock !== undefined) ? 'На складе' : 'Выручка'}</th></tr></thead>
-            <tbody>
-              {d.forecastDemand.map((r) => {
-                const short = r.inStock !== undefined && r.inStock < r.qty;
-                return (
-                  <tr key={r.title}>
-                    <td>{r.title}</td>
-                    <td className="num">
-                      {r.qty} {r.unit}
-                      {r.packs !== undefined && <div className="hint small">{r.packs} упак.</div>}
-                    </td>
-                    <td className="num">
-                      {r.inStock !== undefined ? r.inStock : r.revenue !== undefined ? rub(r.revenue) : '—'}
-                      {short && <> <Badge kind="warn">дозакажите {r.qty - r.inStock!}</Badge></>}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </section>
-      </div>
+        {d.pendingStock.length > 0 && <PendingStock shopId={d.shop.id} orders={d.pendingStock} readOnly={demo} />}
 
-      <section className="card">
-        <h2>Ближайшие заказы</h2>
-        <OrdersTable orders={d.upcomingOrders} />
-      </section>
+        {d.lostByStockTimeout && d.lostByStockTimeout.orders > 0 && (
+          <section className="panel upsell">
+            <h2>Недополучено {rub(d.lostByStockTimeout.revenue)}</h2>
+            <p className="small">{d.lostByStockTimeout.text}</p>
+          </section>
+        )}
 
-      <div className="grid two">
-        <section className="card">
-          <h2>Покупатели с регулярным спросом</h2>
-          <div className="scroll-x">
+        <div className="cab-grid">
+          <section className="panel">
+            <div className="panel-head">
+              <h2>Прогноз выручки по поручениям</h2>
+              <span className="muted">по дням, 30 дней</span>
+            </div>
+            <ForecastChart data={d.forecast} />
+            <p className="muted small">Поручения известны заранее, поэтому прогноз — сумма запланированных заказов, а не догадка.</p>
+          </section>
+          <section className="panel">
+            <div className="panel-head">
+              <h2>Закупка на 30 дней</h2>
+            </div>
             <table>
-              <thead><tr><th>Покупатель</th><th>Что берёт</th><th>Интервал</th><th>Поручение</th><th>В месяц</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>Товар</th>
+                  <th className="r">Нужно</th>
+                  <th className="r">{d.forecastDemand.some((r) => r.inStock !== undefined) ? 'На складе' : 'Выручка'}</th>
+                </tr>
+              </thead>
               <tbody>
-                {d.regularBuyers.map((b) => (
-                  <tr key={b.buyerId}>
-                    <td>{b.name}</td>
-                    <td className="small">{b.products}</td>
-                    <td className="num">~{days(b.intervalDays)}</td>
-                    <td>{b.mandateStatus ? MANDATE[b.mandateStatus] : <span className="hint">ещё нет</span>}</td>
-                    <td className="num">{rub(b.monthlyRevenue)}</td>
-                  </tr>
-                ))}
+                {d.forecastDemand.map((r) => {
+                  const short = r.inStock !== undefined && r.inStock < r.qty;
+                  return (
+                    <tr key={r.title}>
+                      <td>{r.title}</td>
+                      <td className="num r nowrap">
+                        {r.qty} {r.unit}
+                        {r.packs !== undefined && <div className="muted small">{r.packs} уп.</div>}
+                      </td>
+                      <td className="num r nowrap">
+                        {r.inStock !== undefined ? r.inStock : r.revenue !== undefined ? rub(r.revenue) : '—'}
+                        {short && (
+                          <div>
+                            <Tag kind="warn">дозаказать {r.qty - r.inStock!}</Tag>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
-          </div>
-        </section>
-        <section className="card">
-          <h2>Журнал действий агента</h2>
-          <EventList events={d.events} />
-        </section>
-      </div>
+          </section>
+        </div>
 
-      {!demo && <InviteCard shop={d.shop} />}
+        <section className="panel" id="orders">
+          <div className="panel-head">
+            <h2>Ближайшие заказы</h2>
+            <span className="muted">{d.upcomingOrders.length}</span>
+          </div>
+          <OrdersTable orders={d.upcomingOrders} />
+        </section>
+
+        <div className="cab-grid">
+          <section className="panel" id="buyers">
+            <div className="panel-head">
+              <h2>Покупатели с регулярным спросом</h2>
+            </div>
+            <div className="scroll-x">
+              <table>
+                <thead>
+                  <tr><th>Покупатель</th><th>Что берёт</th><th className="r">Интервал</th><th>Поручение</th></tr>
+                </thead>
+                <tbody>
+                  {d.regularBuyers.map((b) => (
+                    <tr key={b.buyerId}>
+                      <td><b>{b.name}</b></td>
+                      <td className="small">{b.products}</td>
+                      <td className="num r nowrap">~{days(b.intervalDays)}</td>
+                      <td>{b.mandateStatus ? <Tag kind={MANDATE[b.mandateStatus][1]}>{MANDATE[b.mandateStatus][0]}</Tag> : <span className="muted small">ещё нет</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+          <section className="panel" id="log">
+            <div className="panel-head">
+              <h2>Журнал агента</h2>
+            </div>
+            <ol className="cab-log">
+              {d.events.length === 0 && <li className="muted">Событий пока нет.</li>}
+              {d.events.map((e) => (
+                <li key={e.id}>
+                  <p className="small">{String(e.payload.title ?? e.type)}</p>
+                  <span className="muted small">
+                    {dateTime(e.at)} · {ACTOR[e.actor] ?? e.actor}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        </div>
+
+        {!demo && (
+          <div id="invite">
+            <InviteCard shop={d.shop} />
+          </div>
+        )}
+        {demo && (
+          <section className="panel" id="invite">
+            <h2>Ссылка-приглашение</h2>
+            <p className="muted small" style={{ marginTop: 6 }}>
+              У настоящего магазина здесь ссылка и QR для покупателей. В демо её показывает сцена на странице <Link to="/demo?step=1">/demo</Link>.
+            </p>
+          </section>
+        )}
+      </main>
     </div>
   );
 }
@@ -185,49 +282,58 @@ function CabinetView({ shopId, demo, onUnauthorized }: { shopId: string; demo: b
 function PendingStock({ shopId, orders, readOnly }: { shopId: string; orders: OrderView[]; readOnly: boolean }) {
   const [done, setDone] = useState<Record<string, string>>({});
   return (
-    <section className="card accent">
-      <h2>Подтвердите наличие до списания</h2>
-      <p className="hint small">Без подтверждения к сроку заказ отменяется без списания. С МойСкладом это происходит автоматически.</p>
-      {orders.map((o) => (
-        <div key={o.id} className="spread" style={{ padding: '8px 0', borderTop: '1px solid var(--line)' }}>
-          <div>
-            <b>{o.buyerName}</b> · {o.itemsText}
-            <div className="hint small">{date(o.scheduledFor)} · {rub(o.total)}</div>
-          </div>
-          {readOnly ? (
-            <Badge kind="warn">ждёт магазин</Badge>
-          ) : done[o.id] ? (
-            <Badge kind="ok">{done[o.id]}</Badge>
-          ) : (
-            <button
-              className="btn small"
-              onClick={() => api.confirmStock(shopId, o.id).then(() => setDone({ ...done, [o.id]: 'Собираем' }), (e: Error) => setDone({ ...done, [o.id]: e.message }))}
-            >
-              Есть, собираем
-            </button>
-          )}
-        </div>
-      ))}
+    <section className="panel attn-panel">
+      <div className="panel-head">
+        <h2>Подтвердите наличие до списания</h2>
+        <span className="muted">без подтверждения к сроку заказ отменяется</span>
+      </div>
+      <table>
+        <tbody>
+          {orders.map((o) => (
+            <tr key={o.id}>
+              <td><b>{o.buyerName}</b><div className="muted small">{o.itemsText}</div></td>
+              <td className="num nowrap">{date(o.scheduledFor)}</td>
+              <td className="num r nowrap">{rub(o.total)}</td>
+              <td className="r">
+                {readOnly ? (
+                  <Tag kind="warn">ждёт магазин</Tag>
+                ) : done[o.id] ? (
+                  <Tag kind="ok" icon="check">{done[o.id]}</Tag>
+                ) : (
+                  <button
+                    className="btn sm"
+                    onClick={() => api.confirmStock(shopId, o.id).then(() => setDone({ ...done, [o.id]: 'Собираем' }), (e: Error) => setDone({ ...done, [o.id]: e.message }))}
+                  >
+                    Есть, собираем
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </section>
   );
 }
 
 function OrdersTable({ orders }: { orders: OrderView[] }) {
-  if (!orders.length) return <p className="hint">Пока нет запланированных заказов.</p>;
+  if (!orders.length) return <p className="muted">Запланированных заказов пока нет. Они появятся, когда покупатели примут поручения.</p>;
   return (
     <div className="scroll-x">
       <table>
-        <thead><tr><th>Дата</th><th>Покупатель</th><th>Состав</th><th>Сумма</th><th>Статус</th></tr></thead>
+        <thead>
+          <tr><th>Дата</th><th>Покупатель</th><th>Состав</th><th className="r">Сумма</th><th className="r">Статус</th></tr>
+        </thead>
         <tbody>
           {orders.map((o) => {
             const [label, kind] = ORDER_STATUS[o.status] ?? [o.status, 'muted'];
             return (
               <tr key={o.id}>
-                <td className="num">{date(o.scheduledFor)}</td>
-                <td>{o.buyerName}</td>
+                <td className="num nowrap">{date(o.scheduledFor)}</td>
+                <td><b>{o.buyerName}</b></td>
                 <td className="small">{o.itemsText}</td>
-                <td className="num">{rub(o.total)}</td>
-                <td><Badge kind={kind}>{label}</Badge></td>
+                <td className="num r nowrap">{rub(o.total)}</td>
+                <td className="r"><Tag kind={kind}>{label}</Tag></td>
               </tr>
             );
           })}
@@ -237,35 +343,21 @@ function OrdersTable({ orders }: { orders: OrderView[] }) {
   );
 }
 
-function EventList({ events }: { events: Dashboard['events'] }) {
-  if (!events.length) return <p className="hint">Событий пока нет.</p>;
-  return (
-    <ul className="timeline">
-      {events.map((e) => (
-        <li key={e.id} className={e.type.startsWith('create_') || e.type.startsWith('get_') ? 'real' : ''}>
-          <div className="small">{String(e.payload.title ?? e.type)}</div>
-          <div className="hint small">{dateTime(e.at)} · {e.actor === 'agent' ? 'агент' : e.actor === 'buyer' ? 'покупатель' : e.actor === 'shop' ? 'магазин' : 'система'}</div>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function ForecastChart({ data }: { data: Dashboard['forecast'] }) {
   const rows = data.map((f) => ({ day: date(f.date), revenue: f.revenue / 100, orders: f.orders }));
   return (
-    <div style={{ width: '100%', height: 220 }}>
+    <div className="chart" role="img" aria-label={`Прогноз выручки по дням на 30 дней`}>
       <ResponsiveContainer>
-        <BarChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+        <BarChart data={rows} margin={{ top: 8, right: 0, left: 0, bottom: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--line)" />
-          <XAxis dataKey="day" tick={{ fill: 'var(--hint)', fontSize: 11 }} tickLine={false} axisLine={false} interval={6} />
-          <YAxis tick={{ fill: 'var(--hint)', fontSize: 11 }} tickLine={false} axisLine={false} width={48} tickFormatter={(v: number) => `${Math.round(v / 1000)}к`} />
+          <XAxis dataKey="day" tick={{ fill: 'var(--muted)', fontSize: 11 }} tickLine={false} axisLine={false} interval={6} />
+          <YAxis tick={{ fill: 'var(--muted)', fontSize: 11 }} tickLine={false} axisLine={false} width={44} tickFormatter={(v: number) => (v >= 1000 ? `${Math.round(v / 1000)} тыс` : String(v))} />
           <Tooltip
-            contentStyle={{ background: 'var(--bg2)', border: '1px solid var(--line)', borderRadius: 10, color: 'var(--text)' }}
-            formatter={(v: number, _n, item) => [`${rub(v * 100)} · ${item.payload.orders} зак.`, 'Выручка']}
-            cursor={{ fill: 'var(--line)' }}
+            contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 10, color: 'var(--text)', fontFamily: 'var(--font)' }}
+            formatter={(v: number, _n, item) => [`${rub(v * 100)} · ${item.payload?.orders ?? 0} зак.`, 'Выручка']}
+            cursor={{ fill: 'var(--surface-2)' }}
           />
-          <Bar dataKey="revenue" fill="var(--accent)" radius={[4, 4, 0, 0]} maxBarSize={18} />
+          <Bar dataKey="revenue" fill="var(--primary)" radius={[4, 4, 0, 0]} maxBarSize={16} />
         </BarChart>
       </ResponsiveContainer>
     </div>

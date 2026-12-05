@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { api, auth, isMock, type CatalogResult, type RawRow, type ShopCategory, type ShopPublic } from '../api';
 import { pack, rub } from '../format';
-import { Badge, Link, Logo } from '../ui';
+import { Icon, Link, Logo, Tag } from '../ui';
 import { InviteCard } from './InviteCard';
 import { SAMPLE_ROWS, SAMPLE_WATER, parsePriceList } from './priceList';
+import './cabinet.css';
 
 const CATEGORIES: [ShopCategory, string][] = [
   ['pets', 'Зоотовары'],
@@ -12,6 +13,7 @@ const CATEGORIES: [ShopCategory, string][] = [
   ['supplements', 'БАДы и спортпит'],
   ['other', 'Другое'],
 ];
+const STEPS = ['Магазин', 'Токен ЮKassa', 'Прайс', 'Ссылка'];
 
 /** Shop connects in 4 steps: who you are → YooKassa token → price list → invite link. */
 export default function Onboarding() {
@@ -56,117 +58,182 @@ export default function Onboarding() {
     });
 
   return (
-    <div className="page">
-      <div className="topbar"><Logo /><span className="hint small">Подключение магазина</span></div>
-      <div className="steps" aria-hidden>{[0, 1, 2, 3].map((i) => <span key={i} className={i <= step ? 'on' : ''} />)}</div>
+    <div className="wizard">
+      <div className="wizard-head">
+        <Logo />
+        <span className="muted small">Подключение магазина</span>
+      </div>
+      <ol className="wizard-steps" aria-label="Шаги подключения">
+        {STEPS.map((s, i) => (
+          <li key={s} className={i === step ? 'on' : i < step ? 'done' : ''} aria-current={i === step ? 'step' : undefined}>
+            <b>{i < step ? <Icon name="check" size={12} /> : i + 1}</b>
+            <span>{s}</span>
+          </li>
+        ))}
+      </ol>
 
       {step === 0 && (
-        <form className="card" onSubmit={(e) => { e.preventDefault(); setStep(1); }}>
-          <h2>Магазин</h2>
+        <form
+          className="panel"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (name.trim()) setStep(1);
+          }}
+        >
+          <h1>Ваш магазин</h1>
+          <p className="lead">Без разработки: токен ЮKassa и прайс — и у магазина есть витрина в боте и ссылка для покупателей.</p>
+          <label className="field">
+            <span>Название, как его знают покупатели</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Хвост и Миска" required />
+          </label>
           <div className="field">
-            <label htmlFor="shop-name">Название, как его знают покупатели</label>
-            <input id="shop-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Хвост и Миска" required />
-          </div>
-          <div className="field">
-            <label>Что продаёте</label>
-            <div className="chips">
+            <span>Что продаёте</span>
+            <div className="choice" role="group" aria-label="Категория">
               {CATEGORIES.map(([c, label]) => (
-                <button type="button" key={c} className={`chip ${category === c ? 'on' : ''}`} onClick={() => setCategory(c)}>{label}</button>
+                <button type="button" key={c} aria-pressed={category === c} onClick={() => setCategory(c)}>
+                  {label}
+                </button>
               ))}
             </div>
           </div>
-          <button className="btn block">Дальше</button>
+          <div className="wizard-actions">
+            <button className="btn" disabled={!name.trim()}>
+              Дальше
+            </button>
+          </div>
         </form>
       )}
 
       {step === 1 && (
-        <form className="card" onSubmit={(e) => { e.preventDefault(); connect(); }}>
-          <h2>Токен ЮKassa</h2>
-          <p className="hint small">
-            Нужен для оплат, повторных списаний по сохранённому способу оплаты, ссылок на оплату, возвратов и чеков через MCP ЮKassa. Хранится
-            зашифрованным, в браузер больше не возвращается.
+        <form
+          className="panel"
+          onSubmit={(e) => {
+            e.preventDefault();
+            connect();
+          }}
+        >
+          <h1>Токен ЮKassa</h1>
+          <p className="lead">
+            Через него Регуляр принимает оплату, делает повторные списания сохранённым способом, выставляет ссылки на оплату, возвраты и чеки. Хранится
+            зашифрованным и в браузер не возвращается.
           </p>
-          <div className="field">
-            <label htmlFor="token">Токен MCP ЮKassa</label>
-            <input id="token" type="password" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" required />
-          </div>
-          {error && <p style={{ color: 'var(--bad)' }}>{error}</p>}
-          <div className="row">
-            <button type="button" className="btn ghost" onClick={() => setStep(0)}>Назад</button>
-            <button className="btn" disabled={busy}>{busy ? 'Проверяем токен…' : 'Подключить'}</button>
+          <label className="field">
+            <span>Токен MCP ЮKassa</span>
+            <input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" required aria-invalid={!!error} />
+            {error ? <p className="error-text">{error}</p> : <small>Проверим его одним запросом списка платежей.</small>}
+          </label>
+          <div className="wizard-actions">
+            <button type="button" className="btn secondary" onClick={() => setStep(0)}>
+              Назад
+            </button>
+            <button className="btn" disabled={busy}>
+              {busy ? 'Проверяем токен…' : 'Подключить'}
+            </button>
           </div>
         </form>
       )}
 
       {step === 2 && shop && (
-        <div className="card">
-          <h2>Прайс-лист</h2>
-          <p className="hint small">CSV или Excel как есть: ИИ разложит по категориям, найдёт фасовку и данные для чека, покажет, что поправить.</p>
-          <div className="row" style={{ margin: '10px 0' }}>
-            <label className="btn soft" style={{ margin: 0, display: 'inline-flex', alignItems: 'center', color: 'var(--accent)' }}>
-              Загрузить файл
-              <input type="file" accept=".csv,.xlsx,.xls,.txt" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) guard(async () => upload(await parsePriceList(f))); }} />
+        <section className="panel">
+          <h1>Прайс-лист</h1>
+          <p className="lead">CSV или Excel как есть. ИИ разложит по категориям, найдёт фасовку и данные для чека и покажет, что поправить.</p>
+          <div className="row">
+            <label className="drop" style={{ flex: 1 }}>
+              <Icon name="upload" size={22} />
+              <span>
+                <b>Загрузить файл</b>
+                <span className="muted small" style={{ display: 'block' }}>
+                  .csv, .xlsx — до 5 000 строк
+                </span>
+              </span>
+              <input
+                type="file"
+                accept=".csv,.xlsx,.xls,.txt"
+                className="sr-only"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) guard(async () => upload(await parsePriceList(f)));
+                }}
+              />
             </label>
-            <button className="btn ghost" disabled={busy} onClick={() => upload(category === 'water' ? SAMPLE_WATER : SAMPLE_ROWS)}>Взять пример прайса</button>
+            <button className="btn ghost" disabled={busy} onClick={() => upload(category === 'water' ? SAMPLE_WATER : SAMPLE_ROWS)}>
+              Взять пример прайса
+            </button>
           </div>
-          {busy && <p className="hint">ИИ приводит прайс в порядок…</p>}
-          {error && <p style={{ color: 'var(--bad)' }}>{error}</p>}
+          {busy && <p className="muted" style={{ marginTop: 14 }}>ИИ приводит прайс в порядок…</p>}
+          {error && <p className="error-text">{error}</p>}
           {catalog && rows && (
-            <>
+            <div style={{ marginTop: 18 }}>
               <p className="small">
-                Строк в файле: {rows.length} → товаров: <b>{catalog.products.length}</b>
+                Строк в файле: {rows.length} → на витрине: <b>{catalog.products.length}</b>
                 {catalog.warnings.length > 0 && <> · предупреждений: <b>{catalog.warnings.length}</b></>}
               </p>
               {catalog.warnings.length > 0 && (
-                <ul className="small" style={{ color: 'var(--warn)', paddingLeft: 18 }}>
-                  {catalog.warnings.map((w, i) => <li key={i}>Строка {w.row}: {w.message}</li>)}
+                <ul className="warn-list">
+                  {catalog.warnings.map((w, i) => (
+                    <li key={i}>
+                      Строка {w.row}: {w.message}
+                    </li>
+                  ))}
                 </ul>
               )}
-              <div className="scroll-x">
+              <div className="scroll-x" style={{ marginTop: 12 }}>
                 <table>
-                  <thead><tr><th>Товар</th><th>Категория</th><th>Фасовка</th><th>Цена</th></tr></thead>
+                  <thead>
+                    <tr><th>Товар</th><th>Категория</th><th>Фасовка</th><th className="r">Цена</th></tr>
+                  </thead>
                   <tbody>
                     {catalog.products.map((p) => (
                       <tr key={p.id}>
-                        <td>{p.title}{!p.inStock && <> <Badge kind="warn">нет</Badge></>}</td>
-                        <td>{p.category}</td>
-                        <td>{pack(p.packSize) || <span className="hint">—</span>}</td>
-                        <td className="num">{rub(p.price)}</td>
+                        <td>
+                          {p.title} {!p.inStock && <Tag kind="warn">нет</Tag>}
+                        </td>
+                        <td className="muted">{p.category}</td>
+                        <td>{pack(p.packSize) || <span className="muted">—</span>}</td>
+                        <td className="num r nowrap">{rub(p.price)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              <button className="btn block" style={{ marginTop: 12 }} onClick={() => setStep(3)}>Всё верно, открыть витрину</button>
-            </>
+              <div className="wizard-actions">
+                <button className="btn" onClick={() => setStep(3)}>
+                  Открыть витрину
+                </button>
+              </div>
+            </div>
           )}
-        </div>
+        </section>
       )}
 
       {step === 3 && shop && (
-        <>
-          <div className="card accent">
-            <h2>Готово — «{shop.name}» подключён</h2>
-            <p className="hint">Витрина работает в Telegram-боте Регуляр и по обычной веб-ссылке. Поручения агент предложит покупателям сам, со второй покупки.</p>
+        <div className="stack">
+          <section className="panel">
+            <h1>«{shop.name}» подключён</h1>
+            <p className="lead">Витрина работает в Telegram-боте Регуляр и по обычной ссылке. Поручения агент предложит покупателям сам, со второй покупки.</p>
             <div className="row">
-              <Link to={`/s/${encodeURIComponent(shop.inviteCode)}`} className="btn">Открыть витрину</Link>
-              <Link to={`/shop/${encodeURIComponent(shop.id)}`} className="btn ghost">В кабинет</Link>
+              <Link to={`/shop/${encodeURIComponent(shop.id)}`} className="btn">
+                Перейти в кабинет
+              </Link>
+              <Link to={`/s/${encodeURIComponent(shop.inviteCode)}`} className="btn secondary">
+                Открыть витрину
+              </Link>
             </div>
-          </div>
-          <div className="card" style={{ borderColor: 'var(--warn)' }}>
+          </section>
+          <section className="panel" style={{ borderColor: 'var(--warn)' }}>
             <h2>Ключ доступа к кабинету</h2>
-            <p className="hint small">
-              Показываем один раз — мы храним только его отпечаток. На этом устройстве вы уже вошли; сохраните ключ, чтобы открыть кабинет с другого.
+            <p className="muted small" style={{ marginTop: 4 }}>
+              Показываем один раз — у нас хранится только его отпечаток. На этом устройстве вы уже вошли; сохраните ключ, чтобы открыть кабинет с другого.
             </p>
-            <div className="row" style={{ flexWrap: 'nowrap' }}>
+            <div className="secret">
               <input readOnly value={adminToken} onFocus={(e) => e.target.select()} aria-label="Ключ доступа" />
-              <button className="btn soft small" onClick={() => navigator.clipboard?.writeText(adminToken).then(() => setCopied(true))}>
+              <button className="btn sm secondary" onClick={() => navigator.clipboard?.writeText(adminToken).then(() => setCopied(true))}>
                 {copied ? 'Скопировано' : 'Копировать'}
               </button>
             </div>
-          </div>
+          </section>
           <InviteCard shop={shop} />
-        </>
+        </div>
       )}
     </div>
   );

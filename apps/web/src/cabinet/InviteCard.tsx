@@ -8,31 +8,36 @@ export function InviteCard({ shop }: { shop: ShopPublic }) {
   const [svg, setSvg] = useState('');
   const [copied, setCopied] = useState<string | null>(null);
   useEffect(() => {
-    QRCode.toString(shop.inviteUrl, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }).then(setSvg, () => setSvg(''));
+    QRCode.toString(shop.inviteUrl, { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#14141F', light: '#FFFFFF' } }).then(setSvg, () => setSvg(''));
   }, [shop.inviteUrl]);
   const copy = (s: string) => navigator.clipboard?.writeText(s).then(() => setCopied(s));
 
   return (
-    <div className="card">
-      <h2>Ссылка-приглашение</h2>
-      <div className="row" style={{ alignItems: 'flex-start', gap: 16 }}>
-        {svg && <div className="qr" role="img" aria-label="QR-код ссылки-приглашения" dangerouslySetInnerHTML={{ __html: svg }} />}
-        <div className="stack" style={{ flex: 1, minWidth: 220 }}>
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Ссылка-приглашение</h2>
+        <span className="muted">для покупателей магазина</span>
+      </div>
+      <div className="invite-card">
+        {svg ? <div className="qr" role="img" aria-label="QR-код ссылки-приглашения" dangerouslySetInnerHTML={{ __html: svg }} /> : <div className="qr" />}
+        <div className="stack">
           {[
             ['Telegram', shop.inviteUrl],
-            ['Веб-витрина', web],
+            ['Веб-витрина (если Telegram не открывается)', web],
           ].map(([label, url]) => (
-            <div key={url}>
-              <label>{label}</label>
-              <div className="row" style={{ flexWrap: 'nowrap' }}>
-                <input readOnly value={url} onFocus={(e) => e.target.select()} aria-label={label} />
-                <button className="btn soft small" onClick={() => copy(url)}>{copied === url ? 'Скопировано' : 'Копировать'}</button>
+            <label key={url} className="field" style={{ margin: 0 }}>
+              <span>{label}</span>
+              <div className="copy-row">
+                <input readOnly value={url} onFocus={(e) => e.target.select()} />
+                <button type="button" className="btn sm secondary" onClick={() => copy(url)}>
+                  {copied === url ? 'Скопировано' : 'Копировать'}
+                </button>
               </div>
-            </div>
+            </label>
           ))}
-          <p className="hint small">Раздавайте как удобно: в чате, по телефону, QR на чеке или упаковке. Покупатель видит только ваш магазин.</p>
+          <p className="muted small">Раздайте в чате, по SMS или QR на чеке. Покупатель видит только ваш магазин — это не маркетплейс.</p>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
