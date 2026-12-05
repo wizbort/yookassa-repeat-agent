@@ -173,16 +173,14 @@ function Catalog({ products, cart, setCart }: { products: Product[]; cart: CartS
               {p.packSize && <Badge kind="muted">{pack(p.packSize)}</Badge>}
               {!p.inStock && <Badge kind="warn">Нет в наличии</Badge>}
             </div>
-            <div className="spread" style={{ alignItems: 'center' }}>
-              <span className="price num">{rub(p.price)}</span>
-              {cart[p.id] ? (
-                <Qty value={cart[p.id]} label={p.title} onChange={(v) => setCart({ ...cart, [p.id]: v })} />
-              ) : (
-                <button className="btn small" disabled={!p.inStock} onClick={() => setCart({ ...cart, [p.id]: 1 })}>
-                  В корзину
-                </button>
-              )}
-            </div>
+            <span className="price num">{rub(p.price)}</span>
+            {cart[p.id] ? (
+              <Qty value={cart[p.id]} label={p.title} onChange={(v) => setCart({ ...cart, [p.id]: v })} />
+            ) : (
+              <button className="btn small block" disabled={!p.inStock} onClick={() => setCart({ ...cart, [p.id]: 1 })}>
+                В корзину
+              </button>
+            )}
           </div>
         ))}
       </div>

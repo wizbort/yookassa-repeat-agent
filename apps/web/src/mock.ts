@@ -20,7 +20,7 @@ import { rub as fmtRub, date } from './format';
 
 const wait = <T>(v: T, ms = 180): Promise<T> => new Promise((r) => setTimeout(() => r(structuredClone(v)), ms));
 
-const PACK_RE = /(\d+(?:[.,]\d+)?)\s*(кг|г|л|мл|шт)\b/i;
+const PACK_RE = /(\d+(?:[.,]\d+)?)\s*(кг|г|л|мл|шт)(?![а-яё])/i;
 const UNITS = { кг: 'kg', г: 'g', л: 'l', мл: 'l', шт: 'pcs' } as const;
 
 /** Deterministic stand-in for the server's AI cleanup: price, pack size, duplicates. */
