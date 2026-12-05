@@ -1,0 +1,26 @@
+import type { Kopecks, PackSize } from './api';
+
+const rubFmt = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
+
+/** 547000 → "5 470 ₽" (kopecks shown only when non-zero). */
+export const rub = (k: Kopecks) => `${rubFmt.format(k / 100)} ₽`;
+
+export const date = (iso: string) => new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+
+export const dateTime = (iso: string) =>
+  new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+export function plural(n: number, one: string, few: string, many: string) {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+}
+
+export const days = (n: number) => `${n} ${plural(n, 'день', 'дня', 'дней')}`;
+
+const UNIT: Record<PackSize['unit'], string> = { kg: 'кг', g: 'г', l: 'л', pcs: 'шт' };
+export const pack = (p: PackSize | null) => (p ? `${rubFmt.format(p.value)} ${UNIT[p.unit]}` : '');
+
+export const unitLabel = (u: PackSize['unit']) => UNIT[u];

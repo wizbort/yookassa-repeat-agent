@@ -1,0 +1,315 @@
+// In-memory implementation of Api for VITE_MOCK=1 and the offline /demo fallback.
+import type { Api, CatalogResult, DemoEvent, DemoTimeline, MandateView, Order, OrderView, Product, RawRow, ShopPublic } from './api';
+import { ApiError } from './api';
+import {
+  BUYER,
+  BUYER_NAMES,
+  DAY,
+  DEMO_START,
+  INITIAL_EVENTS,
+  PAY_ID,
+  PRODUCTS,
+  SCRIPT,
+  SECOND_SHOP,
+  SHOPS,
+  initialMandates,
+  iso,
+  rub,
+} from './mockData';
+import { rub as fmtRub, date } from './format';
+
+const wait = <T>(v: T, ms = 180): Promise<T> => new Promise((r) => setTimeout(() => r(structuredClone(v)), ms));
+
+const PACK_RE = /(\d+(?:[.,]\d+)?)\s*(кг|г|л|мл|шт)\b/i;
+const UNITS = { кг: 'kg', г: 'g', л: 'l', мл: 'l', шт: 'pcs' } as const;
+
+/** Deterministic stand-in for the server's AI cleanup: price, pack size, duplicates. */
+export function cleanRows(shopId: string, rows: RawRow[]): CatalogResult {
+  const products: Product[] = [];
+  const warnings: CatalogResult['warnings'] = [];
+  const seen = new Set<string>();
+  rows.forEach((row, i) => {
+    const n = i + 2; // header is row 1
+    const cells = Object.entries(row);
+    const find = (re: RegExp) => cells.find(([k]) => re.test(k))?.[1];
+    const title = String(find(/назв|товар|наимен|title|name/i) ?? cells[0]?.[1] ?? '').trim();
+    const rawPrice = find(/цен|стоим|price/i);
+    const price = Number(String(rawPrice ?? '').replace(/[^\d,.]/g, '').replace(',', '.'));
+    if (!title) return warnings.push({ row: n, message: 'Пустое название — строка пропущена' });
+    if (!price) return warnings.push({ row: n, message: `«${title}»: нет цены — строка пропущена` });
+    const key = title.toLowerCase().replace(/\s+/g, ' ');
+    if (seen.has(key)) return warnings.push({ row: n, message: `«${title}»: дубликат — объединили` });
+    seen.add(key);
+    const m = title.match(PACK_RE);
+    const unitRu = m?.[2].toLowerCase() as keyof typeof UNITS | undefined;
+    const value = m ? Number(m[1].replace(',', '.')) / (unitRu === 'мл' ? 1000 : 1) : 0;
+    if (!m) warnings.push({ row: n, message: `«${title}»: фасовка не найдена — интервал посчитаем по покупкам` });
+    products.push({
+      id: `${shopId}_${n}`,
+      shopId,
+      sku: String(find(/арт|sku|код/i) ?? `R${n}`),
+      title: title.charAt(0).toUpperCase() + title.slice(1),
+      normalizedKey: key.replace(PACK_RE, '').trim(),
+      packSize: m && unitRu ? { value, unit: UNITS[unitRu] } : null,
+      price: Math.round(price * 100),
+      inStock: !/нет|0/.test(String(find(/наличие|остат|stock/i) ?? 'да')),
+      category: String(find(/катег|раздел|category/i) ?? 'Без категории'),
+    });
+  });
+  return { products, warnings };
+}
+
+export function createMockApi(): Api {
+  let shops = structuredClone(SHOPS);
+  let products = structuredClone(PRODUCTS);
+  let mandates = initialMandates();
+  let clock = DEMO_START;
+  let events: DemoEvent[] = [];
+  let scriptPos = 0;
+  let secondShopShown = false;
+  let seq = 0;
+
+  const toEvents = (list: typeof INITIAL_EVENTS, base: number): DemoEvent[] =>
+    list.map(({ dayOffset, ...e }) => ({ ...e, id: `ev_${++seq}`, at: iso(base + dayOffset * DAY + seq * 60_000) }));
+  const resetDemo = () => {
+    clock = DEMO_START;
+    scriptPos = 0;
+    secondShopShown = false;
+    events = toEvents(INITIAL_EVENTS, DEMO_START);
+  };
+  resetDemo();
+  const timeline = (): DemoTimeline => ({ now: iso(clock), events });
+
+  const shopOr404 = (id: string) => shops.find((s) => s.id === id || s.inviteCode === id) ?? fail(404, 'Магазин не найден');
+  const mandateOr404 = (id: string) => mandates.find((m) => m.id === id) ?? fail(404, 'Поручение не найдено');
+  const orderTotal = (m: MandateView) => m.items.reduce((s, i) => s + i.price * i.qty, 0);
+  const shift = (m: MandateView, d: number) => {
+    const next = Date.parse(m.nextOrderAt ?? iso(clock)) + d * DAY;
+    m.nextOrderAt = iso(next);
+    if (m.nextOrder) m.nextOrder.scheduledFor = m.nextOrderAt;
+  };
+  const byOrder = (orderId: string) => mandates.find((m) => m.nextOrder?.id === orderId) ?? fail(404, 'Заказ не найден');
+  const asOrder = (m: MandateView, status: Order['status']): Order => ({
+    id: m.nextOrder?.id ?? `order_${++seq}`,
+    mandateId: m.id,
+    shopId: m.shopId,
+    buyerId: m.buyerId,
+    items: m.items.map(({ productId, qty, price }) => ({ productId, qty, price })),
+    total: orderTotal(m),
+    status,
+    scheduledFor: m.nextOrderAt ?? iso(clock),
+    paymentId: status === 'paid' ? PAY_ID(7) : null,
+    invoiceId: status === 'invoiced' ? 'inv_mock' : null,
+    refundId: null,
+    receiptStatus: status === 'paid' ? 'pending' : null,
+  });
+  const nextCycle = (m: MandateView) => {
+    shift(m, m.estimate.intervalDays);
+    m.nextOrder = { id: `order_${++seq}`, total: orderTotal(m), status: 'scheduled', scheduledFor: m.nextOrderAt! };
+  };
+
+  return {
+    async createShop(input) {
+      if (!input.name.trim()) fail(400, 'Укажите название магазина');
+      if (input.token.trim().length < 8) fail(400, 'Токен ЮKassa не похож на настоящий');
+      const code = translit(input.name).slice(0, 12) || `shop${shops.length + 1}`;
+      const shop: ShopPublic = {
+        id: `shop_${code}_${++seq}`,
+        name: input.name.trim(),
+        category: input.category,
+        taxSystemCode: 2,
+        vatCode: 1,
+        inviteCode: code,
+        stockMode: 'manual',
+        createdAt: iso(Date.now()),
+        inviteUrl: `https://t.me/regulyar_bot?start=${code}`,
+      };
+      shops.push(shop);
+      const catalog = input.priceList ? cleanRows(shop.id, input.priceList) : undefined;
+      if (catalog) products.push(...catalog.products);
+      return wait({ shop, inviteUrl: shop.inviteUrl, catalog }, 500);
+    },
+    async uploadCatalog(shopId, rows) {
+      shopOr404(shopId);
+      const res = cleanRows(shopId, rows);
+      products = products.filter((p) => p.shopId !== shopId).concat(res.products);
+      return wait(res, 600);
+    },
+    async getDashboard(shopId) {
+      const shop = shopOr404(shopId);
+      const own = products.filter((p) => p.shopId === shop.id);
+      const forecast = Array.from({ length: 30 }, (_, d) => {
+        const orders = Math.max(0, Math.round(3 + 2.5 * Math.sin(d / 2.3) + (d % 7 === 5 ? 3 : 0) + d / 10));
+        return { date: iso(DEMO_START + d * DAY), orders, revenue: orders * rub(shop.category === 'water' ? 820 : 4380) };
+      });
+      const upcoming: OrderView[] = BUYER_NAMES.slice(0, 6).map((name, i) => {
+        const p = own[i % own.length];
+        const qty = 1 + (i % 2);
+        return {
+          id: `order_dash_${i}`,
+          mandateId: `mandate_${i}`,
+          shopId: shop.id,
+          buyerId: `buyer_${i}`,
+          buyerName: name,
+          itemsText: p ? `${p.title} × ${qty}` : '—',
+          items: p ? [{ productId: p.id, qty, price: p.price }] : [],
+          total: p ? p.price * qty : 0,
+          status: i < 2 ? 'reminded' : i < 4 ? 'confirmed' : 'scheduled',
+          scheduledFor: iso(DEMO_START + (i + 1) * 2 * DAY),
+          paymentId: null,
+          invoiceId: null,
+          refundId: null,
+          receiptStatus: null,
+        };
+      });
+      return wait({
+        shop,
+        regularBuyers: BUYER_NAMES.map((name, i) => ({
+          buyerId: `buyer_${i}`,
+          name,
+          products: own.slice(i % 3, (i % 3) + 2).map((p) => p.title.split(',')[0]).join(', ') || '—',
+          intervalDays: [21, 14, 30, 18, 12, 28, 21, 10][i],
+          nextOrderAt: iso(DEMO_START + (i + 1) * 3 * DAY),
+          mandateStatus: i < 5 ? 'active' : i < 7 ? 'proposed' : null,
+          monthlyRevenue: rub([7800, 5200, 4100, 9300, 3600, 6100, 2900, 4400][i]),
+        })),
+        upcomingOrders: upcoming,
+        forecast,
+        forecastRevenue: forecast.reduce((s, f) => s + f.revenue, 0),
+        forecastDemand: own.filter((p) => p.packSize).slice(0, 5).map((p, i) => ({
+          title: p.title,
+          qty: [64, 22, 140, 9, 30][i],
+          unit: 'шт',
+          inStock: [50, 40, 300, 12, 18][i],
+        })),
+        pendingStock: shop.stockMode === 'manual' ? upcoming.filter((o) => o.status === 'confirmed') : [],
+        events: events.slice(-8).reverse().map((e) => ({ id: e.id, at: e.at, actor: e.actor, type: e.mcp?.tool ?? 'agent', payload: { title: e.title } })),
+      });
+    },
+    async confirmStock(orderId) {
+      return wait({ ...(asOrder(initialMandates()[0], 'stock_confirmed')), id: orderId });
+    },
+    async getShopByInvite(code) {
+      return wait(shopOr404(code));
+    },
+    async join(code, input) {
+      if (!input.contact.email && !input.contact.phone) fail(400, 'Нужен email или телефон — на него придёт чек');
+      return wait({ buyer: { ...BUYER, name: input.name || BUYER.name, contact: input.contact }, shop: shopOr404(code) });
+    },
+    async getBuyerShops() {
+      return wait(shops.filter((s) => s.id === 'shop_hvost' || s.id === 'shop_rodnik'));
+    },
+    async getProducts(shopId) {
+      return wait(products.filter((p) => p.shopId === shopOr404(shopId).id));
+    },
+    async getMandates(buyerId) {
+      return wait(mandates.filter((m) => m.buyerId === buyerId || buyerId.startsWith('buyer_')));
+    },
+    async checkout(input) {
+      if (!input.items.length) fail(400, 'Корзина пуста');
+      const orderId = `order_${++seq}`;
+      const url = new URL(input.returnUrl);
+      url.searchParams.set('paid', orderId);
+      // Mock "YooKassa": straight back to the shop with a success flag.
+      return wait({ orderId, paymentId: PAY_ID(8), confirmationUrl: url.toString() }, 400);
+    },
+    async orderAction(orderId, action, d) {
+      const m = byOrder(orderId);
+      const total = orderTotal(m);
+      let message = '';
+      let status: Order['status'] = 'scheduled';
+      if (action === 'confirm') {
+        if (total > m.budgetPerOrder || m.monthSpent + total > m.budgetPerMonth) {
+          status = 'invoiced';
+          message = `Сумма ${fmtRub(total)} выходит за бюджет — списывать не стали, отправили ссылку на оплату.`;
+        } else {
+          status = 'paid';
+          m.monthSpent += total;
+          message = `Наличие подтверждено. Списали ${fmtRub(total)} по сохранённой карте •• 4477, чек отправлен на ${BUYER.contact.email}.`;
+        }
+        nextCycle(m);
+      } else if (action === 'earlier') {
+        m.estimate.intervalDays = Math.max(3, m.estimate.intervalDays - 3);
+        shift(m, -2);
+        message = `Привезём раньше — ${date(m.nextOrderAt!)}. Учли, что расход выше: интервал теперь ${m.estimate.intervalDays} дн.`;
+      } else if (action === 'postpone') {
+        const by = d ?? 7;
+        m.estimate.intervalDays += 2;
+        shift(m, by);
+        message = `Перенесли на ${date(m.nextOrderAt!)}. Расход немного ниже — интервал ${m.estimate.intervalDays} дн.`;
+      } else if (action === 'skip') {
+        status = 'skipped';
+        nextCycle(m);
+        message = `Этот раз пропускаем, ничего не списываем. Следующий — ${date(m.nextOrderAt!)}.`;
+      } else {
+        status = 'cancelled';
+        nextCycle(m);
+        message = 'Заказ отменён, деньги не списаны.';
+      }
+      if (m.nextOrder && status === 'scheduled') m.nextOrder.status = 'reminded';
+      return wait({ order: asOrder(m, status), mandate: m, message });
+    },
+    async mandate(id, command, body) {
+      const m = mandateOr404(id);
+      if (command === 'accept') {
+        m.status = 'active';
+        m.nextOrder ??= { id: `order_${++seq}`, total: orderTotal(m), status: 'scheduled', scheduledFor: m.nextOrderAt ?? iso(clock) };
+      } else if (command === 'pause') m.status = m.status === 'paused' ? 'active' : 'paused';
+      else if (command === 'cancel') {
+        m.status = 'cancelled';
+        m.nextOrder = null;
+        m.nextOrderAt = null;
+        m.paymentMethodId = null;
+      } else if (body) {
+        if (body.items) {
+          m.items = body.items
+            .filter((i) => i.qty > 0)
+            .map((i) => {
+              const old = m.items.find((x) => x.productId === i.productId);
+              const p = products.find((x) => x.id === i.productId);
+              return { ...(old ?? { productId: i.productId, title: p?.title ?? '?', price: p?.price ?? 0, packSize: p?.packSize ?? null }), qty: i.qty };
+            });
+        }
+        if (body.budgetPerOrder) m.budgetPerOrder = body.budgetPerOrder;
+        if (body.budgetPerMonth) m.budgetPerMonth = body.budgetPerMonth;
+        if (m.nextOrder) m.nextOrder.total = orderTotal(m);
+      }
+      mandates = mandates.map((x) => (x.id === id ? m : x));
+      return wait(m);
+    },
+    async demoTimeline() {
+      return wait(timeline(), 120);
+    },
+    async demoMetrics() {
+      const mcp = events.filter((e) => e.mcp);
+      return wait({
+        before: { steps: 5, fields: 11, source: 'Baymard Institute: средний чекаут — 5 шагов и 11 полей формы' },
+        after: { taps: 1 },
+        mcpCalls: mcp.length,
+        payments: mcp.filter((e) => e.mcp!.tool === 'create_payment').length,
+        receipts: mcp.filter((e) => e.mcp!.receiptStatus).length,
+        shops: secondShopShown ? 2 : 1,
+      });
+    },
+    async demoSimulate(input) {
+      if (input.action === 'reset') resetDemo();
+      else if (input.action === 'connect_second_shop') {
+        if (!secondShopShown) events = [...events, ...toEvents(SECOND_SHOP, clock)];
+        secondShopShown = true;
+      } else if (scriptPos < SCRIPT.length) {
+        const chunk = SCRIPT[scriptPos++];
+        clock = DEMO_START + Math.max(...chunk.map((e) => e.dayOffset)) * DAY;
+        events = [...events, ...toEvents(chunk, DEMO_START)];
+      }
+      return wait(timeline(), 300);
+    },
+  };
+}
+
+function fail(status: number, message: string): never {
+  throw new ApiError(status, message);
+}
+
+const TR: Record<string, string> = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'c', ч: 'ch', ш: 'sh', щ: 'sch', ы: 'y', э: 'e', ю: 'yu', я: 'ya' };
+const translit = (s: string) =>
+  [...s.toLowerCase()].map((c) => TR[c] ?? (/[a-z0-9]/.test(c) ? c : '')).join('');
