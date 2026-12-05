@@ -1,0 +1,19 @@
+<section id="b-arch">
+<p class="eyebrow">Запасной слайд · архитектура и безопасность</p>
+<h2>Деньги считает код, решает человек</h2>
+<div class="row" style="gap:0;align-items:stretch">
+<div class="card" style="width:400px;flex:none"><h3>Покупатель</h3><p class="small">Telegram-бот, Mini App, обычная веб-ссылка</p></div>
+<x-connector head="end" style="width:72px;height:2px;align-self:center;color:#C2410C"></x-connector>
+<div class="card ink grow"><h3 style="color:#F6F4EE">Регуляр</h3><p class="small" style="color:#C9D1DC">Движок поручений и расхода · планировщик · ИИ-агент · журнал событий · БД</p></div>
+<x-connector head="end" style="width:72px;height:2px;align-self:center;color:#C2410C"></x-connector>
+<div class="card" style="width:400px;flex:none"><h3>MCP ЮKassa</h3><p class="small">9 инструментов: платежи, счета, возвраты, чеки</p></div>
+</div>
+<div class="row" style="margin-top:28px;align-items:stretch">
+<div class="card" style="width:340px;flex:none"><h3>Магазин</h3><p class="small">Кабинет: токен + прайс. МойСклад — наличие и цены сами</p></div>
+<div class="card" style="width:340px;flex:none"><h3>Агенты покупателей</h3><p class="small">Наш MCP-сервер: GigaAgent, Claude, ChatGPT, плагин Алисы</p></div>
+<div class="card grow"><h3>Безопасность</h3>
+<ul class="tight" style="font-size:24px"><li>Токены магазинов шифруются, не попадают в логи</li><li>Суммы считает код — агент не может «придумать сумму»</li><li>Каждое списание подтверждает человек</li><li>Журнал каждого решения агента и денежного действия</li><li>ПДн — на серверах в РФ в боевой версии (152-ФЗ)</li></ul></div>
+</div>
+<div class="foot"><p class="src">Регуляр · запасной слайд</p><p class="src">10</p></div>
+<aside>Если спросят про архитектуру: TypeScript, Fastify, SQLite, grammY; клиент MCP ЮKassa — наш JSON-RPC; ИИ через сменного провайдера, у каждой ИИ-функции есть детерминированный запасной вариант. Правило ЮKassa с открытия «платёж обязательно подтверждён человеком» выполнено по умолчанию. Связь покупателя с историей — через сохранённый способ оплаты и наш журнал: в платеже MCP нет metadata, в чеке нет контакта.</aside>
+</section>
