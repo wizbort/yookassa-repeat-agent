@@ -1,6 +1,16 @@
 import { expect, test } from 'vitest';
 import { normalizeProductsFallback, parseReplyFallback } from '../src/index.js';
-import { productCases, productOk, replyCases, replyContext, replyOk, score } from '../src/evals/score.js';
+import { productCases as allProducts, productOk, replyCases as allReplies, replyContext, replyOk, score } from '../src/evals/score.js';
+
+// Thresholds apply to the tuned sets; holdout cases are only reported (they measure what the LLM adds).
+const replyCases = allReplies.filter((c) => !c.set);
+const productCases = allProducts.filter((c) => !c.set);
+
+test('holdout: report fallback accuracy', async () => {
+  const r = await score(allReplies.filter((c) => c.set), async (c) => replyOk(c, parseReplyFallback(c.text, replyContext)));
+  const p = await score(allProducts.filter((c) => c.set), async (c) => productOk(c, normalizeProductsFallback(c.titles).groups));
+  console.log(`holdout fallback: replies ${(r.accuracy * 100).toFixed(1)}%, products ${(p.accuracy * 100).toFixed(1)}%`);
+});
 
 test(`reply eval: fallback ≥ 90% on ${replyCases.length} replies`, async () => {
   const { accuracy, failed } = await score(replyCases, async (c) => replyOk(c, parseReplyFallback(c.text, replyContext)));

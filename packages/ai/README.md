@@ -26,10 +26,23 @@ Every method returns `{ result, source: 'llm' | 'fallback', error? }`. `error` s
 | `cleanCatalog(rows, { defaultVatCode? })` | `{ products: [{ sku, title, price (kopecks), category, packSize, description, paymentSubject, vatCode }], warnings }`. It handles Russian headers, XLSX letter keys, section rows and «1 290,00 ₽». The LLM only fills in category and description. |
 | `suggestSubstitute(product, catalog)` | `{ product, reason, packRatio } \| null`. It looks in the same category with a pack of 0.4×–2.5× and prefers the same brand. The LLM may only choose among the candidates code found. `packRatio` lets core recalculate the interval. |
 
-LLM call: `POST {LLM_BASE_URL}/chat/completions`, `temperature 0`, JSON output validated with zod, 15 s timeout. On failure it retries once without `response_format`, then falls back. `LLM_BASE_URL` defaults to OpenAI. Yandex AI Studio, Groq and others work through their OpenAI-compatible URLs.
+LLM call: `POST {LLM_BASE_URL}/chat/completions` (a full `…/chat/completions` URL is accepted too), `temperature 0`, JSON output validated with zod, timeout 15 s (`LLM_TIMEOUT_MS` overrides it). On a bad answer it retries once without `response_format`, then falls back. On 401/403/429 it falls back at once, with no retry. In `parseReply` the model chooses the intent and the items, and code sets the date and its direction.
 
 ## Evals
 
-- `src/evals/replies.json` has 60 Russian replies; `src/evals/products.json` has 22 title-grouping cases.
-- `npm test -w @regulyar/ai` runs the fallbacks on both sets. It fails below 90% on replies or 85% on titles. Current results: replies 100%, titles 95.5% (the miss is «Hill's Science» vs «Хиллс Сайнс», left for the LLM).
-- `npm run eval:llm -w @regulyar/ai` scores the LLM path against the same sets. It reads the repo-root `.env` and prints each miss and the fallback score next to the LLM score.
+Each set has **tuned** cases, written while building the fallback rules, and **holdout** cases (`"set": "holdout"`), written afterwards and never tuned on. The holdout shows the real gap between the rules and the model.
+
+- `src/evals/replies.json` has 85 Russian replies (60 tuned, 25 holdout). `src/evals/products.json` has 34 title-grouping cases (22 tuned, 12 holdout).
+- `npm test -w @regulyar/ai` runs the fallbacks. It fails below 90% on tuned replies or 85% on tuned titles, and only reports the holdout scores.
+- `npm run eval:llm -w @regulyar/ai` scores the LLM path. It reads the repo-root `.env`; `EVAL_CONCURRENCY` sets parallel calls, default 2.
+
+Results on 06.12.2026 with `nvidia/nemotron-3-ultra-550b-a55b:free` (443 s). **LLM** = answered by the model and correct. **Served** = what callers actually get: the model's answer, or the fallback after a timeout or 429.
+
+| Set | LLM | Served | Fallback only |
+|---|---|---|---|
+| Replies, tuned (60) | 96.7% | 100% | 100% |
+| Replies, holdout (25) | 96.0% | 100% | 60.0% |
+| Titles, tuned (22) | 100% | 100% | 95.5% |
+| Titles, holdout (12) | 100% | 100% | 58.3% |
+
+All 3 LLM misses in that run were free-tier timeouts that the fallback then answered correctly. The model made no wrong answers.

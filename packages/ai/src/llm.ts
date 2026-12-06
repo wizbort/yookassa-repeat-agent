@@ -23,7 +23,8 @@ export function extractJson(text: string): unknown {
 export function createLlm(cfg: LlmConfig): Llm | null {
   const { apiKey, model } = cfg;
   if (!apiKey || !model) return null;
-  const url = (cfg.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '') + '/chat/completions';
+  const base = (cfg.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  const url = /\/chat\/completions$/.test(base) ? base : base + '/chat/completions';
   const fetchImpl = cfg.fetchImpl ?? fetch;
   const timeoutMs = cfg.timeoutMs ?? 15_000;
 
@@ -46,13 +47,19 @@ export function createLlm(cfg: LlmConfig): Llm | null {
           }),
           signal: AbortSignal.timeout(timeoutMs),
         });
-        if (!res.ok) throw new Error(`LLM HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+        if (!res.ok) {
+          const err = new Error(`LLM HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+          // Rate limit or bad key: retrying only delays the fallback.
+          if ([401, 403, 429].includes(res.status)) throw Object.assign(err, { final: true });
+          throw err;
+        }
         const body = (await res.json()) as { choices?: { message?: { content?: string } }[] };
         const content = body.choices?.[0]?.message?.content;
         if (!content) throw new Error('LLM reply has no content');
         return schema.parse(extractJson(content));
       } catch (e) {
         lastError = e;
+        if ((e as { final?: boolean }).final) break;
       }
     }
     throw lastError;

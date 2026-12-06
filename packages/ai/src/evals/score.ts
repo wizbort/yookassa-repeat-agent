@@ -10,11 +10,14 @@ export interface ReplyCase {
   text: string;
   intent: ParsedReply['intent'];
   args?: Partial<ParsedReply['args']>;
+  /** «holdout» cases were written after the fallback rules and never tuned on. */
+  set?: 'holdout';
 }
 export interface ProductCase {
   titles: string[];
   same: boolean;
   packSize?: PackSize;
+  set?: 'holdout';
 }
 
 export const replyContext = replies.context as ReplyContext;
