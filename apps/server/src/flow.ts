@@ -99,7 +99,7 @@ export async function mandateAction(
         `Поручение создано: до ${rub(after.budgetPerOrder)} за раз, до ${rub(after.budgetPerMonth)} в месяц. Следующая доставка — около ${ruDate(after.nextOrderAt!)}; ` +
           `за ${REMINDER_LEAD_DAYS} дня спросим «как запасы?». Без вашего «Подтверждаю» не списываем.` +
           (after.paymentMethodId ? '' : ' Способ оплаты не сохранён — пришлём ссылку на оплату.'),
-        [],
+        ctx.config.demoMode ? [[{ text: 'Показать напоминание сейчас', data: `m:${id}:remind_now` }]] : [],
         r,
       );
     } else logEvent(ctx, 'buyer', 'mandate.edited', `Поручение изменено (${buyer.name})`, { budgetPerOrder: after.budgetPerOrder, budgetPerMonth: after.budgetPerMonth, items: !!patch.items }, r);
@@ -209,28 +209,56 @@ export async function sendReminder(ctx: Ctx, o: OrderRow, m: MandateRow, intro =
 export async function sendReminders(ctx: Ctx) {
   const now = nowIso(ctx);
   const lead = REMINDER_LEAD_DAYS * DAY;
-  for (let o of many<OrderRow>(ctx.db, `SELECT * FROM orders WHERE status = 'scheduled' AND scheduled_for <= ?`, addMs(now, lead))) {
-    const m = mandateById(ctx.db, o.mandateId!)!;
+  for (const o of many<OrderRow>(ctx.db, `SELECT * FROM orders WHERE status = 'scheduled' AND scheduled_for <= ?`, addMs(now, lead))) {
     // overdue reminder (planned late, server was down): send now and give the buyer the full 3 days
     if (o.scheduledFor < addMs(now, lead - DAY / 4)) update(ctx.db, 'orders', o.id, { scheduledFor: addMs(now, lead) });
-    const sub = await substituteMissing(ctx, orderById(ctx.db, o.id)!, m);
-    o = sub.order;
-    const buyer = buyerById(ctx.db, o.buyerId)!;
-    if (!o.items.length) {
-      moveOrder(ctx, o, 'skip', { note: 'nothing_in_stock' });
-      update(ctx.db, 'mandates', m.id, { nextOrderAt: addMs(o.scheduledFor, m.intervalDays * DAY) });
-      await tellBuyer(ctx, buyer, `${sub.note}\nВ этот раз везти нечего — ничего не списываем.`, [], refs(o));
-      continue;
-    }
-    o = moveOrder(ctx, o, 'remind', { remindedAt: now });
-    logEvent(ctx, 'agent', 'order.reminded', `Напоминание за ${REMINDER_LEAD_DAYS} дня (${buyer.name}): «Как запасы?» — ${rub(o.total)}, 5 кнопок`, {}, refs(o));
-    if (m.autoConfirm) {
-      await tellBuyer(ctx, buyer, `Везём ${ruDate(o.scheduledFor)} на ${rub(o.total)} — вы включили «везите без вопросов».\n${itemsText(ctx, o)}`, [], refs(o));
-      await orderAction(ctx, o.id, 'confirm', 'agent');
-      continue;
-    }
-    await sendReminder(ctx, o, m, sub.note ? `${sub.note}\nКак запасы?` : 'Как запасы?');
+    await remindOrder(ctx, orderById(ctx.db, o.id)!);
   }
+}
+
+/** Reminder for one scheduled order: substitutes missing items, then «Как запасы?» with 5 buttons. */
+export async function remindOrder(ctx: Ctx, order: OrderRow) {
+  const now = nowIso(ctx);
+  const m = mandateById(ctx.db, order.mandateId!)!;
+  const sub = await substituteMissing(ctx, order, m);
+  let o = sub.order;
+  const buyer = buyerById(ctx.db, o.buyerId)!;
+  if (!o.items.length) {
+    moveOrder(ctx, o, 'skip', { note: 'nothing_in_stock' });
+    update(ctx.db, 'mandates', m.id, { nextOrderAt: addMs(o.scheduledFor, m.intervalDays * DAY) });
+    await tellBuyer(ctx, buyer, `${sub.note}\nВ этот раз везти нечего — ничего не списываем.`, [], refs(o));
+    return;
+  }
+  o = moveOrder(ctx, o, 'remind', { remindedAt: now });
+  logEvent(ctx, 'agent', 'order.reminded', `Напоминание за ${REMINDER_LEAD_DAYS} дня (${buyer.name}): «Как запасы?» — ${rub(o.total)}, 5 кнопок`, {}, refs(o));
+  if (m.autoConfirm) {
+    await tellBuyer(ctx, buyer, `Везём ${ruDate(o.scheduledFor)} на ${rub(o.total)} — вы включили «везите без вопросов».\n${itemsText(ctx, o)}`, [], refs(o));
+    await orderAction(ctx, o.id, 'confirm', 'agent');
+    return;
+  }
+  await sendReminder(ctx, o, m, sub.note ? `${sub.note}\nКак запасы?` : 'Как запасы?');
+}
+
+/**
+ * DEMO_MODE «Показать напоминание сейчас»: the next order of THIS mandate gets its reminder now
+ * (delivery in 3 days). The shared demo clock is not moved, so several people can try it at once.
+ */
+export async function remindNow(ctx: Ctx, mandateId: string) {
+  if (!ctx.config.demoMode) throw new HttpError(403, 'Только в демо-режиме');
+  const m = mandateById(ctx.db, mandateId);
+  if (!m || m.status !== 'active') throw new HttpError(409, 'Сначала создайте поручение');
+  const open = many<OrderRow>(ctx.db, `SELECT * FROM orders WHERE mandate_id = ? AND status IN ${OPEN_ORDER}`, m.id)[0];
+  if (open && open.status !== 'scheduled') throw new HttpError(409, 'Напоминание уже отправлено — ответьте на него');
+  const scheduledFor = addMs(nowIso(ctx), REMINDER_LEAD_DAYS * DAY);
+  if (open) update(ctx.db, 'orders', open.id, { scheduledFor, updatedAt: nowIso(ctx) });
+  else {
+    const now = nowIso(ctx);
+    const items = m.items.map((i) => ({ ...i, price: productById(ctx.db, i.productId)?.price ?? 0 }));
+    insert(ctx.db, 'orders', { id: newId(), mandateId: m.id, shopId: m.shopId, buyerId: m.buyerId, items, total: sumItems(items), status: 'scheduled', scheduledFor, createdAt: now, updatedAt: now });
+  }
+  const o = many<OrderRow>(ctx.db, `SELECT * FROM orders WHERE mandate_id = ? AND status = 'scheduled'`, m.id)[0];
+  logEvent(ctx, 'system', 'demo.remind_now', 'Демо: напоминание показано сразу (обычно — за 3 дня до доставки)', {}, refs(o));
+  await remindOrder(ctx, o);
 }
 
 /** No answer → no charge; one more slot, then the cycle is skipped (core rule 5). */
@@ -364,7 +392,9 @@ async function editCart(ctx: Ctx, o: OrderRow, args: { removeItems?: string[]; q
 export async function processOrder(ctx: Ctx, o: OrderRow): Promise<OrderRow> {
   const shop = shopById(ctx.db, o.shopId)!;
   if (o.status === 'confirmed') {
-    if (shop.stockMode === 'auto') {
+    // DEMO_MODE: people trying the bot themselves do not wait for a shop owner's stock button
+    const demoAuto = ctx.config.demoMode && shop.isDemo && buyerById(ctx.db, o.buyerId)?.telegramId != null;
+    if (shop.stockMode === 'auto' || demoAuto) {
       // ponytail: stub МойСклад adapter = our catalog's in_stock flags; real sync via its API/webhooks later
       if (o.items.some((i) => !productById(ctx.db, i.productId)?.inStock)) {
         o = moveOrder(ctx, o, 'cancel', { note: 'out_of_stock' });

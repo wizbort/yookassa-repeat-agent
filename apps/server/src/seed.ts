@@ -60,7 +60,7 @@ type BuyerSeed = {
 
 // Same buyers and history as scripts/seed-demo.ts (anna, mikhail, olga, sergey) plus two scenario buyers.
 const BUYERS: BuyerSeed[] = [
-  { key: 'anna', name: 'Анна', email: 'anna.demo@example.com', shop: 'pets', pm: 'pm_demo_anna', offer: false, history: [[92, [['RC-URI-2', 1], ['LITTER-10', 1]]], [63, [['RC-URI-2', 1], ['LITTER-10', 1]]], [35, [['RC-URI-2', 2]]], [12, [['LITTER-10', 2], ['TOY-MOUSE', 1]]]] },
+  { key: 'anna', name: 'Анна', email: 'anna.demo@example.com', shop: 'pets', pm: 'pm_demo_anna', offer: false, history: [[92, [['RC-URI-2', 1], ['LITTER-10', 1]]], [63, [['RC-URI-2', 1], ['LITTER-10', 1]]], [35, [['RC-URI-2', 2]]], [12, [['LITTER-10', 2], ['TOY-MOUSE', 1]]]], mandate: { sku: 'RC-URI-2', qty: 1, budgetPerOrder: 300000, budgetPerMonth: 600000, inDays: 9, intervalDays: 30 } },
   { key: 'mikhail', name: 'Михаил', email: 'mikhail.demo@example.com', shop: 'pets', pm: 'pm_demo_mikhail', history: [[70, [['PP-MED-3', 1]]], [47, [['PP-MED-3', 1], ['DENT-7', 1]]], [25, [['PP-MED-3', 1]]], [3, [['PP-MED-3', 1], ['DENT-7', 1]]]] },
   // the saved card declines → automatic retry, then «Повторить / Другая карта» (simulated)
   { key: 'maria', name: 'Мария', email: 'maria.demo@example.com', shop: 'pets', pm: 'pm_fail_maria', history: [[40, [['LITTER-10', 2]]], [20, [['LITTER-10', 2]]]], mandate: { sku: 'LITTER-10', qty: 2, budgetPerOrder: 300000, budgetPerMonth: 600000, inDays: 4, intervalDays: 20 } },
@@ -201,4 +201,23 @@ export async function connectSecondShop(ctx: Ctx, out: SeedOutput = {}) {
   logEvent(ctx, 'shop', 'shop.connected', `Второй магазин «${shop.name}» подключён за 30 секунд: токен ЮKassa + прайс → витрина и ссылка-приглашение`, { category: shop.category, second: true }, { shopId: shop.id });
   await seedBuyers(ctx, 'water', shop, out);
   return shop;
+}
+
+/**
+ * DEMO_MODE shortcut for people trying the bot: one purchase a month ago at the demo pet shop,
+ * so a single storefront purchase is the 2nd restock and the agent proposes a mandate.
+ * Only for a buyer with no purchases there yet. Returns true when added.
+ */
+export function demoPastPurchase(ctx: Ctx, buyerId: string, shopId: string) {
+  if (!ctx.config.demoMode) return false;
+  const shop = one<ShopRow>(ctx.db, `SELECT * FROM shops WHERE id = ? AND is_demo = 1 AND invite_code = 'hvost'`, shopId);
+  if (!shop || one(ctx.db, 'SELECT id FROM purchases WHERE buyer_id = ? AND shop_id = ?', buyerId, shopId)) return false;
+  const items = ['RC-URI-2', 'LITTER-10'].flatMap((sku) => {
+    const p = one<ProductRow>(ctx.db, 'SELECT * FROM products WHERE shop_id = ? AND sku = ?', shopId, sku);
+    return p ? [{ productId: p.id, qty: 1, price: p.price }] : [];
+  });
+  if (!items.length) return false;
+  recordPurchase(ctx, { shopId, buyerId, paymentId: null, items, paidAt: addDays(nowIso(ctx), -28), source: 'import' });
+  logEvent(ctx, 'system', 'demo.past_purchase', 'Демо: покупателю добавлена одна прошлая покупка месяц назад', {}, { shopId, buyerId });
+  return true;
 }

@@ -8,6 +8,7 @@ import type { Button, Ctx } from './ctx.ts';
 import { buyerByTelegram, many, mandateById, productById, type MandateRow, type ShopRow } from './db/repo.ts';
 import { mandateAction } from './flow.ts';
 import { buyerToken } from './auth.ts';
+import { demoPastPurchase } from './seed.ts';
 import { buyerShops, createShop, dashboard, hasContact, HttpError, joinShop, setContact } from './shops.ts';
 import { rub, ruDate } from './util.ts';
 
@@ -82,7 +83,7 @@ export async function startBot(ctx: Ctx, token: string) {
   const ownedShops = (tg: number) => many<ShopRow>(ctx.db, 'SELECT * FROM shops WHERE owner_telegram_id = ? ORDER BY created_at', tg);
   const askContact = (c: Context) => {
     states.set(c.chat!.id, { kind: 'contact' });
-    return c.reply('Для чека 54-ФЗ нужен email или телефон — спросим один раз. Напишите email или нажмите кнопку.', {
+    return c.reply(`Для чека 54-ФЗ нужен email или телефон — спросим один раз. Напишите email или нажмите кнопку.${ctx.config.demoMode ? ' Для теста можно любой email.' : ''}`, {
       reply_markup: new Keyboard().requestContact('Отправить телефон').resized().oneTime(),
     });
   };
@@ -92,8 +93,10 @@ export async function startBot(ctx: Ctx, token: string) {
     if (code) {
       try {
         const { buyer, shop } = joinShop(ctx, code, { telegramId: c.from!.id, name: c.from!.first_name });
+        const demo = demoPastPurchase(ctx, buyer.id, shop.id);
         await c.reply(
-          `Вы подключены к «${shop.name}». Покупайте на витрине как обычно. Когда заметим, что вы берёте что-то регулярно, предложим поручение: привозить, когда заканчивается, в пределах бюджета.`,
+          `Вы подключены к «${shop.name}». Покупайте на витрине как обычно. Когда заметим, что вы берёте что-то регулярно, предложим поручение: привозить, когда заканчивается, в пределах бюджета.` +
+            (demo ? '\n\nДля демо мы добавили вам одну прошлую покупку месяц назад — купите корм на витрине ещё раз, и агент предложит поручение. Тестовая карта: 5555 5555 5555 4444, любой срок в будущем, любой CVC.' : ''),
           { reply_markup: storefrontButton(ctx, shop, buyer.id) },
         );
         if (!hasContact(buyer)) return askContact(c);

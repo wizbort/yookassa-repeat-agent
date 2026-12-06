@@ -179,23 +179,27 @@ export async function refund(ctx: Ctx, o: OrderRow, amount: number, why: string)
 
 /** Buyer-paid links (storefront, invoice, new card). */
 export async function pollPayments(ctx: Ctx) {
-  for (const o of many<OrderRow>(ctx.db, `SELECT * FROM orders WHERE status = 'invoiced'`)) {
-    const client = yk(ctx, shopById(ctx.db, o.shopId)!, refs(o));
-    try {
-      if (o.invoiceId) {
-        const inv = await client.getInvoice(o.invoiceId);
-        if (inv.status === 'succeeded' && inv.payment) {
-          const pay = await client.getPayment(inv.payment.id).catch(() => ({ id: inv.payment!.id }));
-          await settlePaid(ctx, o, pay);
-        } else if (inv.status === 'canceled' || inv.status === 'expired') moveOrder(ctx, o, 'cancel', { note: 'invoice_expired' });
-      } else if (o.paymentId) {
-        const pay = await client.getPayment(o.paymentId);
-        if (pay.status === 'succeeded') await settlePaid(ctx, o, pay);
-        else if (pay.status === 'canceled') moveOrder(ctx, o, 'cancel', { note: 'payment_canceled' });
-      }
-    } catch (e) {
-      logEvent(ctx, 'system', 'poll.error', '', { error: String(e).slice(0, 200) }, refs(o));
+  for (const o of many<OrderRow>(ctx.db, `SELECT * FROM orders WHERE status = 'invoiced'`)) await pollPayment(ctx, o);
+}
+
+/** One buyer-paid order: also called when the web asks for its status right after the payment page. */
+export async function pollPayment(ctx: Ctx, o: OrderRow) {
+  if (o.status !== 'invoiced') return;
+  const client = yk(ctx, shopById(ctx.db, o.shopId)!, refs(o));
+  try {
+    if (o.invoiceId) {
+      const inv = await client.getInvoice(o.invoiceId);
+      if (inv.status === 'succeeded' && inv.payment) {
+        const pay = await client.getPayment(inv.payment.id).catch(() => ({ id: inv.payment!.id }));
+        await settlePaid(ctx, o, pay);
+      } else if (inv.status === 'canceled' || inv.status === 'expired') moveOrder(ctx, o, 'cancel', { note: 'invoice_expired' });
+    } else if (o.paymentId) {
+      const pay = await client.getPayment(o.paymentId);
+      if (pay.status === 'succeeded') await settlePaid(ctx, o, pay);
+      else if (pay.status === 'canceled') moveOrder(ctx, o, 'cancel', { note: 'payment_canceled' });
     }
+  } catch (e) {
+    logEvent(ctx, 'system', 'poll.error', '', { error: String(e).slice(0, 200) }, refs(o));
   }
 }
 

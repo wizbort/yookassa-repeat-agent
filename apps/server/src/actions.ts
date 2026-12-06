@@ -3,7 +3,7 @@
 import { logEvent, nowIso, type Ctx } from './ctx.ts';
 import { buyerById, mandateById, many, orderById, productById, shopById, type OrderRow } from './db/repo.ts';
 import { HttpError } from './errors.ts';
-import { mandateAction, orderAction, stockAnswer, type MandateCommand, type OrderAction } from './flow.ts';
+import { mandateAction, orderAction, remindNow, stockAnswer, type MandateCommand, type OrderAction } from './flow.ts';
 import { ruDate } from './util.ts';
 
 const ORDER_ACTIONS = new Set(['confirm', 'earlier', 'postpone', 'skip', 'edit_cart', 'cancel_mandate', 'cancel', 'refund', 'retry', 'new_card']);
@@ -34,10 +34,14 @@ export async function handleAction(ctx: Ctx, data: string, actor: Actor): Promis
     await orderAction(ctx, id, action as OrderAction);
     return DONE[action] ?? 'Готово';
   }
-  if (kind === 'm' && (MANDATE_ACTIONS.has(action) || action === 'budget')) {
+  if (kind === 'm' && (MANDATE_ACTIONS.has(action) || action === 'budget' || action === 'remind_now')) {
     const m = mandateById(ctx.db, id);
     if (!m || m.buyerId !== actor.buyerId) throw new HttpError(404, 'Поручение не найдено');
     if (action === 'budget') return 'budget';
+    if (action === 'remind_now') {
+      await remindNow(ctx, id);
+      return 'Напоминание отправлено';
+    }
     await mandateAction(ctx, id, action as MandateCommand);
     return DONE[action] ?? 'Готово';
   }

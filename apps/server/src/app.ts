@@ -6,8 +6,10 @@ import { buyerFrom, requireShopAdmin, telegramUser, verifyInitData } from './aut
 import type { Ctx } from './ctx.ts';
 import { many, mandateById, one, orderById, productById, productsOf, shopById, type MandateRow, type OrderRow, type ShopRow } from './db/repo.ts';
 import { registerDemoRoutes } from './demo.ts';
+import { demoPastPurchase } from './seed.ts';
 import { HttpError } from './errors.ts';
 import { mandateAction, orderAction, stockAnswer, type MandateCommand, type OrderAction } from './flow.ts';
+import { pollPayment } from './money.ts';
 import { checkout, monthToDate } from './orders.ts';
 import { buyerShops, createShop, dashboard, importCatalog, inviteUrl, joinShop, setContact, shopPublic } from './shops.ts';
 
@@ -111,7 +113,9 @@ export function buildApp(ctx: Ctx): FastifyInstance {
   app.post<{ Params: P; Body: Body }>('/api/join/:code', async (req) => {
     const b = req.body ?? {};
     const tg = telegramUser(ctx, req) ?? (typeof b.telegramInitData === 'string' ? verifyInitData(b.telegramInitData, ctx.config.botToken) : null);
-    return joinShop(ctx, req.params.code, { buyer: buyerFrom(ctx, req, false), telegramId: tg?.id ?? null, name: b.name ?? tg?.first_name, contact: b.contact ?? { email: b.email, phone: b.phone } });
+    const r = joinShop(ctx, req.params.code, { buyer: buyerFrom(ctx, req, false), telegramId: tg?.id ?? null, name: b.name ?? tg?.first_name, contact: b.contact ?? { email: b.email, phone: b.phone } });
+    const demoNote = demoPastPurchase(ctx, r.buyer.id, r.shop.id) ? 'Для демо добавлена одна прошлая покупка месяц назад — купите корм ещё раз, и агент предложит поручение.' : undefined;
+    return { ...r, demoNote };
   });
   const me = (req: FastifyRequest): Buyer => buyerFrom(ctx, req)!;
   app.get('/api/buyers/me', async (req) => me(req));
@@ -149,7 +153,11 @@ export function buildApp(ctx: Ctx): FastifyInstance {
     const b = req.body ?? {};
     return checkout(ctx, me(req), { shopId: String(b.shopId ?? ''), items: b.items, returnUrl: b.returnUrl });
   });
-  app.get<{ Params: P }>('/api/orders/:id', async (req) => withTitles(ctx, ownOrder(ctx, req, req.params.id).o));
+  app.get<{ Params: P }>('/api/orders/:id', async (req) => {
+    const { o } = ownOrder(ctx, req, req.params.id);
+    await pollPayment(ctx, o); // no webhook in the MCP: ask YooKassa now instead of waiting for the next tick
+    return withTitles(ctx, orderById(ctx.db, o.id)!);
+  });
   app.post<{ Params: P; Body: Body }>('/api/orders/:id/action', async (req) => {
     const { buyer, o } = ownOrder(ctx, req, req.params.id);
     const before = maxRowid(ctx);
