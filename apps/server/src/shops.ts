@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 import type { Buyer, BuyerContact, ShopCategory } from '@regulyar/core';
 import { forecastDemand } from '@regulyar/core';
 import { productKey } from '@regulyar/ai';
-import { validateToken } from '@regulyar/yookassa';
 import { buyerToken, hashToken, newAdminToken } from './auth.ts';
 import { logEvent, nowIso, yk, type Ctx } from './ctx.ts';
 import {
@@ -146,11 +145,16 @@ export async function createShop(
   const token = input.demoToken ? '' : (input.token?.trim() ?? '');
   // DEMO_MODE without a token: a test shop on the server's own YooKassa test token (never echoed)
   const testShop = !!input.isDemo || (ctx.config.demoMode && !token);
-  if (token && ctx.ports.isLive(token)) {
+  // Token check = get_payments; its count goes back as check.payments («ЮKassa отвечает, найдено N платежей»).
+  // A test shop is checked with the server's token; that one failing does not block the demo.
+  const checkToken = token || (testShop ? ctx.config.defaultMcpToken : '');
+  let check: { payments: number; more: boolean } | null = null;
+  if (checkToken && ctx.ports.isLive(checkToken)) {
     try {
-      await validateToken(ctx.ports.yookassa(token));
+      const page = await ctx.ports.yookassa(checkToken).getPayments({ limit: 100 });
+      check = { payments: page.items.length, more: !!page.nextCursor };
     } catch {
-      throw new HttpError(400, 'Токен ЮKassa не подошёл: проверьте его в личном кабинете');
+      if (token) throw new HttpError(400, 'Токен ЮKassa не подошёл: проверьте его в личном кабинете');
     }
   }
   const adminToken = newAdminToken();
@@ -171,7 +175,7 @@ export async function createShop(
   insert(ctx.db, 'shops', shop);
   logEvent(ctx, 'shop', 'shop.connected', `Магазин «${shop.name}» подключён: токен ЮKassa${token ? ' проверен и зашифрован' : testShop ? ' — тестовый магазин ЮKassa' : ' — офлайн'}, ${shop.stockMode === 'auto' ? 'наличие из МойСклада' : 'наличие подтверждает магазин'}`, { category: shop.category, stockMode: shop.stockMode }, { shopId: shop.id });
   const catalog = input.csv || input.rows?.length ? await importCatalog(ctx, shop, input) : undefined;
-  return { shop: shopPublic(ctx, shop), inviteUrl: inviteUrl(ctx, shop), adminToken, catalog };
+  return { shop: shopPublic(ctx, shop), inviteUrl: inviteUrl(ctx, shop), adminToken, catalog, check };
 }
 
 export function cleanContact(c: { email?: unknown; phone?: unknown } | undefined): BuyerContact | null {
