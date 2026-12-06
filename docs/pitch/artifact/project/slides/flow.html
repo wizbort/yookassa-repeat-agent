@@ -1,0 +1,24 @@
+<section id="flow">
+<p class="eyebrow">Как работает</p>
+<h2>Регуляр сам предлагает повтор, а списывает только после «да»</h2>
+<div class="stage" style="gap:56px">
+<div class="flow">
+<div class="node rise" style="--i:1"><div class="box"><p>2-я покупка</p></div><p class="who">покупатель</p></div>
+<div class="arrow"><x-connector head="end" style="width:26px;height:2px;color:#5B3BF0"></x-connector></div>
+<div class="node rise" style="--i:2"><div class="box"><p>Предложение с бюджетом</p></div><p class="who">ИИ-агент</p></div>
+<div class="arrow"><x-connector head="end" style="width:26px;height:2px;color:#5B3BF0"></x-connector></div>
+<div class="node rise" style="--i:3"><div class="box"><p>За 3 дня: «как запасы?»</p></div><p class="who">ИИ-агент</p></div>
+<div class="arrow"><x-connector head="end" style="width:26px;height:2px;color:#5B3BF0"></x-connector></div>
+<div class="node yes rise" style="--i:4"><div class="box"><p>Подтверждаю</p></div><p class="who">покупатель</p></div>
+<div class="arrow"><x-connector head="end" style="width:26px;height:2px;color:#5B3BF0"></x-connector></div>
+<div class="node rise" style="--i:5"><div class="box"><p>Наличие подтверждено</p></div><p class="who">магазин, МойСклад</p></div>
+<div class="arrow"><x-connector head="end" style="width:26px;height:2px;color:#5B3BF0"></x-connector></div>
+<div class="node rise" style="--i:6"><div class="box"><p>Списание сохранённым способом</p></div><p class="who mcp">create_payment</p></div>
+<div class="arrow"><x-connector head="end" style="width:26px;height:2px;color:#5B3BF0"></x-connector></div>
+<div class="node rise" style="--i:7"><div class="box"><p>Чек 54-ФЗ</p></div><p class="who mcp">get_receipts</p></div>
+</div>
+<p class="cap rise" style="--i:8">Без ответа — ничего не списываем. Суммы считает код, не модель.</p>
+</div>
+<div class="foot"><img src="/_blob/5d3c3512dd545ff2c785f3cdb4376ccc" alt="Регуляр"><p class="src">Фиолетовым — вызовы MCP ЮKassa · 4</p></div>
+<aside>0:50–1:15. «Магазин подключается без разработки. Со второй покупки агент сам считает расход и предлагает поручение с бюджетом: до трёх тысяч за раз. За три дня спрашивает: «как запасы?» — с суммой. «Подтверждаю» — наличие подтверждено, списание по сохранённому способу оплаты с чеком. Без «да» не списываем. Подписка — это «399 в месяц». Поручение — «корми моего кота, но не дороже трёх тысяч».» Повторное списание по сохранённому способу оплаты проверено в тестовом магазине 05.12.2026: succeeded, чек создан. Сверх бюджета — ссылка на оплату (create_invoice); отмена или недовоз — возврат (create_refund).</aside>
+</section>

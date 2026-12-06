@@ -1,0 +1,21 @@
+<section id="b-arch">
+<p class="eyebrow">Запасной · архитектура и безопасность</p>
+<h2>Деньги считает код, а каждое списание подтверждает человек</h2>
+<div class="stage" style="gap:28px">
+<div class="row" style="gap:0;align-items:stretch">
+<div class="card" style="width:420px;flex:none"><h3>Покупатель</h3><p class="body">Telegram-бот, Mini App, веб-ссылка</p></div>
+<div class="arrow" style="height:auto;width:56px"><x-connector head="end" style="width:44px;height:2px;color:#5B3BF0"></x-connector></div>
+<div class="card fill grow"><h3>Регуляр</h3><p class="body">Поручения и расход · планировщик · ИИ-агент · журнал</p></div>
+<div class="arrow" style="height:auto;width:56px"><x-connector head="end" style="width:44px;height:2px;color:#5B3BF0"></x-connector></div>
+<div class="card" style="width:420px;flex:none"><h3>MCP ЮKassa</h3><p class="body">9 инструментов: платежи, счета, возвраты, чеки</p></div>
+</div>
+<div class="row" style="gap:28px;align-items:stretch">
+<div class="card" style="width:420px;flex:none"><h3>Магазин</h3><p class="body">Токен + прайс; наличие из МойСклада</p></div>
+<div class="card" style="width:420px;flex:none"><h3>Агенты покупателей</h3><p class="body">Наш MCP: GigaAgent, Claude, ChatGPT, Алиса</p></div>
+<div class="card grow"><h3>Безопасность</h3>
+<ul class="tight"><li>Токены магазинов зашифрованы, не попадают в логи</li><li>Агент не может «придумать сумму»</li><li>Журнал каждого денежного действия</li><li>ПДн — на серверах в РФ в боевой версии</li></ul></div>
+</div>
+</div>
+<div class="foot"><img src="/_blob/5d3c3512dd545ff2c785f3cdb4376ccc" alt="Регуляр"><p class="src">11</p></div>
+<aside>Стек: TypeScript, Fastify, SQLite, grammY; клиент MCP ЮKassa — наш JSON-RPC; ИИ через сменного провайдера, у каждой ИИ-функции есть детерминированный запасной вариант. Правило ЮKassa с открытия «платёж обязательно подтверждён человеком» выполнено по умолчанию. Связь покупателя с историей — через сохранённый способ оплаты и наш журнал: в платеже MCP нет metadata, в чеке нет контакта.</aside>
+</section>
