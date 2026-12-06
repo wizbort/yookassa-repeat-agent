@@ -312,7 +312,7 @@ const translit = (s: string) =>
   [...s.toLowerCase()].map((c) => TR[c] ?? (/[a-z0-9]/.test(c) ? c : '')).join('');
 
 type Row = [buyer: string, items: string, day: number, rubles: number, status: Order['status']];
-/** Same story as the server seed: «Хвост и Миска» has Мария and Ирина on mandates (10 460 ₽ in 30 days). */
+/** Same story as /demo after step 3: Мария, Ирина and Анна on mandates, 15 230 ₽ in 30 days (server seed + Анна). */
 function dashboardFor(shop: ShopPublic, events: DemoEvent[]): Dashboard {
   const hvost = shop.id === 'shop_hvost';
   const rows: Row[] = hvost
@@ -320,6 +320,7 @@ function dashboardFor(shop: ShopPublic, events: DemoEvent[]): Dashboard {
         ['Мария', 'Наполнитель комкующийся, 10 л × 2', 4, 1780, 'scheduled'],
         ['Ирина', 'Корм для собак средних пород, 12 кг', 5, 6900, 'scheduled'],
         ['Мария', 'Наполнитель комкующийся, 10 л × 2', 24, 1780, 'scheduled'],
+        ['Анна', 'Urinary S/O 2 кг, наполнитель 10 л × 2', 25, 4770, 'reminded'],
       ]
     : [
         ['Ольга', 'Вода питьевая, 19 л × 2', 4, 820, 'confirmed'],
@@ -350,7 +351,7 @@ function dashboardFor(shop: ShopPublic, events: DemoEvent[]): Dashboard {
       ? [
           ['Мария', 'Наполнитель 10 л', 20, 'active', 3560],
           ['Ирина', 'Корм для собак 12 кг', 42, 'active', 6900],
-          ['Анна', 'Urinary S/O 2 кг, наполнитель', 28, 'proposed', 4770],
+          ['Анна', 'Urinary S/O 2 кг, наполнитель', 25, 'active', 4770],
           ['Михаил', 'Pro Plan Medium 3 кг', 23, 'proposed', 2550],
         ]
       : [
@@ -374,8 +375,9 @@ function dashboardFor(shop: ShopPublic, events: DemoEvent[]): Dashboard {
     forecastRevenue: forecast.reduce((s, f) => s + f.revenue, 0),
     forecastDemand: hvost
       ? [
-          { title: 'Наполнитель комкующийся, 10 л', qty: 40, unit: 'л', packs: 4, revenue: rub(3560) },
+          { title: 'Наполнитель комкующийся, 10 л', qty: 60, unit: 'л', packs: 6, revenue: rub(5340) },
           { title: 'Корм для собак средних пород, 12 кг', qty: 12, unit: 'кг', packs: 1, revenue: rub(6900) },
+          { title: 'Royal Canin Urinary S/O, 2 кг', qty: 2, unit: 'кг', packs: 1, revenue: rub(2990) },
         ]
       : [{ title: 'Вода питьевая, 19 л', qty: 76, unit: 'л', packs: 4, revenue: rub(1640) }],
     pendingStock: hvost ? [] : orders.filter((o) => o.status === 'confirmed'),

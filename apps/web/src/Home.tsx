@@ -1,3 +1,4 @@
+import { typo } from './format';
 import { Link, Logo } from './ui';
 import './home.css';
 
@@ -36,11 +37,12 @@ export default function Home() {
           </div>
         </div>
         <figure className="home-chat" aria-label="Пример сообщения бота">
-          <div className="chat-note">6 декабря · оплачено 1 780 ₽ · чек отправлен</div>
+          <div className="chat-note">6 декабря · оплачено 2 990 ₽ · чек отправлен</div>
           <div className="bot-msg">
             <div className="bubble bot">
-              Наполнитель 10 л вы берёте по 2 пакета примерно раз в 3 недели. Привозить сам, пока не закончился?
-              {'\n\n'}Бюджет: до 6 000 ₽ за раз, 10 000 ₽ в месяц.
+              {typo('Urinary 2 кг у вас уходит примерно за 4 недели: 4 покупки за 3 месяца. Привозить самим, пока не закончилось?')}
+              {'\n\n'}
+              {typo('Бюджет: до 6 000 ₽ за раз, 12 000 ₽ в месяц.')}
             </div>
             <div className="kbd">
               <div className="kbd-row">

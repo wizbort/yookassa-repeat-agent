@@ -385,7 +385,7 @@ function FocusView({ focus: f }: { focus: Focus }) {
       <div>
         <h2>Заказ Анны</h2>
         <Orders rows={[f.order]} hot="o-anna" big />
-        <ul className="checks">
+        <ul className="checks two">
           {f.checks.map((c, n) => (
             <li
               key={c}
@@ -397,6 +397,18 @@ function FocusView({ focus: f }: { focus: Focus }) {
             </li>
           ))}
         </ul>
+        <div className="proof" aria-label="Было и стало">
+          <div>
+            <span>Было: повторная покупка вручную</span>
+            <b className="num">5&nbsp;шагов и&nbsp;11&nbsp;полей</b>
+            <small>{typo("средний чекаут по Baymard Institute, 2024")}</small>
+          </div>
+          <div className="now">
+            <span>Стало с Регуляром</span>
+            <b className="num">1&nbsp;касание</b>
+            <small>{typo("«Подтверждаю» — и 0 действий после: списание, чек и доставка сами")}</small>
+          </div>
+        </div>
       </div>
     );
 
@@ -405,13 +417,16 @@ function FocusView({ focus: f }: { focus: Focus }) {
       <div className="cols">
         <div className="case">
           <Tag kind="warn">Нет в наличии</Tag>
-          <p className="case-main">
-            {typo(f.sub.from)} <Icon name="arrowRight" size={18} />{" "}
-            <b>{typo(f.sub.to)}</b>
-          </p>
+          <div className="swap">
+            <s>{typo(f.sub.from)}</s>
+            <Icon name="arrowDown" size={18} />
+            <b>
+              {typo(f.sub.to)} · {typo(f.sub.price)}
+            </b>
+          </div>
           <p className="note">
             {typo(
-              `${f.sub.price}, хватит примерно на 7 недель. Следующий заказ — ${f.sub.next}.`,
+              `Хватит примерно на 7 недель — следующий заказ ${f.sub.next}.`,
             )}
           </p>
         </div>
