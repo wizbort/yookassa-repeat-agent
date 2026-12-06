@@ -1,0 +1,97 @@
+/* /demo — two columns at 1440×780: the phone is the hero, one result card beside it. Nothing under 14 px. */
+.stage { display: flex; flex-direction: column; gap: 16px; max-width: 1440px; margin: 0 auto; padding: 16px 32px; min-height: 100dvh; }
+
+.stage-top { display: flex; align-items: center; gap: 24px; min-height: 44px; }
+.stage-top .logo img { height: 28px; }
+.stage-headline { flex: 1; min-width: 0; font-size: 17px; font-weight: 600; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage-controls { display: flex; align-items: center; gap: 8px; }
+.btn.icon { width: 44px; padding: 0; }
+
+.switch { display: inline-flex; align-items: center; gap: 8px; margin-right: 8px; font-size: 15px; font-weight: 600; color: var(--text-2); cursor: pointer; user-select: none; }
+.switch input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.switch span { position: relative; width: 36px; height: 20px; border-radius: 10px; background: var(--line-strong); transition: background-color 0.2s var(--ease); }
+.switch span::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--white); box-shadow: 0 1px 2px rgba(20, 20, 31, 0.2); transition: transform 0.2s var(--ease); }
+.switch input:checked + span { background: var(--primary); }
+.switch input:checked + span::after { transform: translateX(16px); }
+.switch input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+.stepper { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.stepper button { display: flex; flex-direction: column; gap: 8px; padding: 0 0 4px; border: 0; background: none; text-align: left; cursor: pointer; color: var(--text-2); font-size: 15px; font-weight: 600; }
+.stepper button > i { position: relative; display: block; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.stepper button.done > i, .stepper button.on > i { background: var(--primary); }
+.stepper button.on > i:has(b) { background: var(--primary-soft); }
+.stepper button > i b { position: absolute; inset: 0; background: var(--primary); transform-origin: left; animation: fill linear both; }
+@keyframes fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.stepper button.on, .stepper button.done, .stepper button:hover { color: var(--text); }
+
+.stage-grid { flex: 1; display: grid; grid-template-columns: 55fr 45fr; align-items: center; gap: 32px; min-height: 0; }
+
+/* phone — the hero; Telegram-like; the only object with a shadow */
+.phone { justify-self: center; display: flex; flex-direction: column; width: 400px; height: 100%; max-height: 660px; min-height: 520px; border: 10px solid var(--ink); border-radius: 44px; background: var(--chat-bg); overflow: hidden; box-shadow: 0 32px 64px -32px rgba(21, 18, 43, 0.55); }
+.phone-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--surface); border-bottom: 1px solid var(--line); color: var(--link); }
+.phone-head img { border-radius: 50%; }
+.phone-head b { display: block; font-size: 17px; line-height: 1.2; color: var(--text); }
+.phone-head span { font-size: 14px; color: var(--text-2); }
+.phone-body { flex: 1; display: flex; flex-direction: column-reverse; padding: 12px 12px 8px; overflow-y: auto; scrollbar-width: none; }
+.phone-thread { display: flex; flex-direction: column; gap: 6px; }
+.phone-input { display: flex; align-items: center; justify-content: space-between; margin: 8px; padding: 12px 16px; border-radius: 22px; background: var(--surface); color: var(--text-2); font-size: 16px; }
+
+.tg-day { align-self: center; margin: 8px 0 4px; padding: 2px 12px; border-radius: 12px; background: rgba(20, 20, 31, 0.08); color: var(--text-2); font-size: 14px; font-weight: 600; }
+.tg-group { display: flex; flex-direction: column; gap: 4px; max-width: 88%; margin-top: 4px; }
+.tg-msg { position: relative; padding: 8px 12px; border-radius: 18px; font-size: 16px; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; }
+.tg-msg time { float: right; margin: 6px 0 -4px 12px; font-size: 14px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.tg-msg.in { background: var(--bubble-in); border-bottom-left-radius: 4px; }
+.tg-msg.out { align-self: flex-end; max-width: 80%; margin-top: 4px; background: var(--bubble-out); border-bottom-right-radius: 4px; }
+.tg-msg.in::before, .tg-msg.out::before { content: ''; position: absolute; bottom: 0; width: 10px; height: 14px; }
+.tg-msg.in::before { left: -6px; background: radial-gradient(circle at 0 0, transparent 9px, var(--bubble-in) 9.5px); }
+.tg-msg.out::before { right: -6px; background: radial-gradient(circle at 100% 0, transparent 9px, var(--bubble-out) 9.5px); }
+.tg-kbd { display: flex; flex-direction: column; gap: 4px; }
+.tg-kbd > div { display: flex; gap: 4px; }
+.tg-kbd button { flex: 1; min-height: 44px; padding: 4px 8px; border: 0; border-radius: 12px; background: rgba(255, 255, 255, 0.72); color: var(--text); font-size: 15px; font-weight: 600; cursor: default; }
+.tg-kbd button.live { background: var(--primary); color: var(--white); cursor: pointer; transition: background-color 0.15s var(--ease), transform 0.1s var(--ease); }
+.tg-kbd button.live:hover { background: var(--primary-press); }
+.tg-kbd button.live:active { transform: scale(0.98); }
+
+/* the one result card */
+.result { display: flex; flex-direction: column; align-items: flex-start; max-width: 520px; padding: 32px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+.result-step { font-size: 15px; font-weight: 600; color: var(--text-2); }
+.result h1 { margin-top: 8px; font-size: 30px; line-height: 1.2; letter-spacing: -0.02em; }
+.result-big { margin-top: 24px; font-size: 52px; line-height: 1.05; font-weight: 700; letter-spacing: -0.03em; color: var(--primary); }
+:root[data-theme='dark'] .result-big { color: var(--lilac); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .result-big { color: var(--lilac); } }
+.result-line { margin-top: 8px; font-size: 20px; line-height: 1.4; color: var(--text); }
+.result-extra { margin-top: 16px; padding: 12px 16px; border-radius: 12px; background: var(--surface-2); font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.result-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+.result-chips code { padding: 6px 12px; border-radius: 8px; background: var(--ok-soft); color: var(--ok); font: 600 15px/1.3 var(--mono); }
+.result-calls { margin-top: 16px; font-size: 15px; width: 100%; }
+.result-calls summary { cursor: pointer; color: var(--link); font-weight: 600; list-style: none; }
+.result-calls summary::-webkit-details-marker { display: none; }
+.result-calls summary::after { content: ' ▾'; }
+.result-calls[open] summary::after { content: ' ▴'; }
+.result-calls ol { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 12px; }
+.result-calls li { display: flex; flex-direction: column; gap: 2px; }
+.result-calls code { font: 600 14px/1.4 var(--mono); overflow-wrap: anywhere; }
+.result-calls code span { font-weight: 400; color: var(--text-2); }
+.result-calls li > span { color: var(--text-2); }
+
+.stage-mobile-next { display: none; }
+
+@media (min-width: 1001px) and (min-height: 700px) {
+  .stage { height: 100dvh; }
+  .stage-grid { grid-template-rows: minmax(0, 1fr); }
+}
+@media (max-width: 1000px) {
+  .stage { padding: 12px 16px 96px; gap: 16px; }
+  .stage-top { flex-wrap: wrap; gap: 12px; }
+  .stage-headline { order: 3; flex-basis: 100%; white-space: normal; font-size: 16px; }
+  .stage-controls .btn { display: none; }
+  .stepper { gap: 8px; }
+  .stepper button { font-size: 14px; }
+  .stage-grid { display: flex; flex-direction: column; align-items: stretch; }
+  .phone { width: 100%; max-width: 400px; height: 560px; border-width: 8px; border-radius: 36px; }
+  .result { max-width: none; padding: 24px 20px; }
+  .result h1 { font-size: 24px; }
+  .result-big { font-size: 40px; }
+  .result-line { font-size: 18px; }
+  .stage-mobile-next { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(12px); border-top: 1px solid var(--line); }
+}
