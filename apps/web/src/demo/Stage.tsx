@@ -19,7 +19,7 @@ export default function Stage() {
   const next = () => (last ? go(0) : go(i + 1));
 
   useEffect(() => {
-    history.replaceState(null, '', `/demo?step=${i + 1}`);
+    history.replaceState(null, '', `/demo/replay?step=${i + 1}`);
   }, [i]);
 
   useEffect(() => {
