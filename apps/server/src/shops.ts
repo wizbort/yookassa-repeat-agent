@@ -62,6 +62,10 @@ const bare = (t: string) => norm(t).replace(/[\s,.]/g, '');
 const TITLE_COL = /наимен|назван|товар|номенклат|name|title|product|позиция|продукт/i;
 
 /** Title cell of a raw price-list row (same columns cleanCatalog reads), for the parallel naming pass. */
+const IMAGE_COL = /^(фото|фотография|изображение|картинка|image|imageurl|image_url|photo|picture)$/i;
+/** http(s) only, ≤ 1000 chars; anything else is no picture (the web draws a category illustration). */
+export const imageUrlOf = (v: unknown) => (typeof v === 'string' && /^https?:\/\/\S+$/i.test(v.trim()) && v.trim().length <= 1000 ? v.trim() : null);
+
 export const rowTitle = (r: Record<string, string>) =>
   Object.entries(r).find(([k, v]) => TITLE_COL.test(k) && v.trim())?.[1] ??
   Object.values(r).reduce((a, v) => (/[a-zа-я]/i.test(v) && v.length > a.length ? v : a), '');
@@ -80,9 +84,12 @@ export const tidyTitle = (t: string) => {
  */
 export async function importCatalog(ctx: Ctx, shop: ShopRow, input: { csv?: string; rows?: RawRow[] }) {
   const raw = input.rows ?? (input.csv ? parseCsv(input.csv) : []);
-  const rows = raw.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v === null || v === undefined ? '' : String(v)])));
+  const allRows = raw.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v === null || v === undefined ? '' : String(v)])));
+  const rows = allRows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !IMAGE_COL.test(k.trim()))));
   if (!rows.length) throw new HttpError(400, 'Пустой прайс: нужна таблица с заголовком (название, цена, …)');
   const titles = rows.map(rowTitle).filter(Boolean);
+  // pictures by row title (cleanCatalog keeps the row's title; picture columns are not sent to the AI)
+  const imageByTitle = new Map(allRows.map((r) => [norm(rowTitle(r)), imageUrlOf(Object.entries(r).find(([k]) => IMAGE_COL.test(k.trim()))?.[1])]));
   const naming = aiCached(ctx, 'normalizeProducts', titles, () => ctx.ports.ai.normalizeProducts(titles), Number(process.env.AI_CATALOG_NAMES_TIMEOUT_MS) || 20_000);
   // cached by content (the demo's sample list is warmed at start-up); the code parser if the LLM is too slow
   const catalogInput = { rows, defaultVatCode: shop.vatCode };
@@ -113,6 +120,7 @@ export async function importCatalog(ctx: Ctx, shop: ShopRow, input: { csv?: stri
         sku: p.sku,
         title,
         sourceTitle: bare(title) !== bare(p.title) ? p.title : null,
+        imageUrl: imageByTitle.get(norm(p.title)) ?? null,
         normalizedKey,
         packSize: p.packSize,
         price: p.price,
@@ -328,6 +336,11 @@ export function editProduct(ctx: Ctx, shopId: string, productId: string, b: Reco
   if (b.inStock !== undefined) {
     if (typeof b.inStock !== 'boolean') throw new HttpError(400, 'inStock: true или false');
     patch.inStock = b.inStock;
+  }
+  if (b.imageUrl !== undefined) {
+    const url = b.imageUrl === null ? null : imageUrlOf(b.imageUrl);
+    if (b.imageUrl !== null && !url) throw new HttpError(400, 'Картинка: ссылка http(s) до 1000 символов или null');
+    patch.imageUrl = url;
   }
   if (b.packSize !== undefined) {
     const ps = b.packSize as { value?: unknown; unit?: unknown } | null;

@@ -24,7 +24,8 @@ With no `.env` it still runs: the YooKassa client is an in-memory stub, the AI u
 | `YOOKASSA_OFFLINE=1` | Forces the stub even when a token exists. |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` | Bot on, using long polling. The username is read from Telegram when not set. |
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | OpenAI-compatible LLM for `@regulyar/ai`. |
-| `AI_OFFER_TIMEOUT_MS`, `AI_CATALOG_TIMEOUT_MS`, `AI_CATALOG_NAMES_TIMEOUT_MS` | How long to wait for the LLM (offer text, price-list cleanup, product names) before the code fallback. Defaults: 15000, 25000, 20000. There is one retry. LLM answers are cached by content in `ai_cache`, including late ones. In DEMO_MODE the web demo's sample price lists are warmed at start-up. |
+| `AI_OFFER_TIMEOUT_MS`, `AI_CATALOG_TIMEOUT_MS`, `AI_CATALOG_NAMES_TIMEOUT_MS` | How long to wait for the LLM (offer text, price-list cleanup, product names) before the code fallback. Defaults: 15000, 25000, 20000. There is one retry. LLM answers are cached by content in `ai_cache`, including late ones. |
+| `DEMO_AI_DELAY_MS` | DEMO_MODE: pause before serving the recorded offer text. Default 5000. |
 | `DEMO_MODE=1` | Enables `POST /api/demo/simulate` and `GET /api/demo/buyers`. |
 | `SIMULATE_COOLDOWN_SEC` | Rate limit for simulate. Default 60. |
 | `SEED=0` / `SEED_WATER=1` | `SEED=0` skips the demo seed. `SEED_WATER=1` also seeds «Родник 19» at start. |
@@ -83,3 +84,11 @@ All money is in integer kopecks. Errors come as `{ "error": "русский те
 
 - **Buyer.** `/start <inviteCode>` joins a shop and asks once for an email or phone (needed for the receipt). The menu has «Мои магазины» (storefront as a Mini App, plus a browser link) and «Мои поручения» (pause, budget, cancel). Buyers get offers, reminders with 5 buttons and failed-charge buttons. Free text is understood by `ai.parseReply`.
 - **Shop owner.** `/shop` connects a shop in steps: name, category, YooKassa token (the message is deleted at once), stock mode, then a CSV price list or «демо». The owner gets the invite link, a QR code, the cabinet link and its key. `/dashboard` gives a summary. Stock confirmation comes as buttons.
+
+## Demo AI fixtures
+
+`src/demo-fixtures/ai.json` holds real LLM outputs recorded from a live run (model and date in its `note`). They cover the web demo's sample price lists (cleanup and names) and the tour offer text. In DEMO_MODE these are served by content hash, so the guided tour never calls the live LLM. Web-tour buyers whose offer has no fixture get the code text. Other price lists, Telegram buyers and non-demo mode use the live LLM.
+
+To re-record:
+1. Run the demo once with an LLM key.
+2. `node src/demo-fixtures/record.ts <db> src/demo-fixtures/ai.json <model>`.

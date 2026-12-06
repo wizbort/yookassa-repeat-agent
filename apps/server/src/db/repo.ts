@@ -45,7 +45,7 @@ export const many = <T>(db: Db, sql: string, ...args: SQLInputValue[]) =>
 
 // Server-side extensions of the shared contract.
 export type ShopRow = Shop & { ownerTelegramId: number | null; adminTokenHash: string; isDemo: boolean };
-export type ProductRow = Product & { description: string; paymentSubject: string; vatCode: number | null; hidden?: boolean; sourceTitle?: string | null };
+export type ProductRow = Product & { description: string; paymentSubject: string; vatCode: number | null; hidden?: boolean; sourceTitle?: string | null; imageUrl?: string | null };
 export type MandateRow = Mandate & { explanation: string };
 export type OrderRow = Order & {
   missedReminders: number;

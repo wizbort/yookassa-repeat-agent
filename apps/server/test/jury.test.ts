@@ -64,6 +64,11 @@ describe('DEMO_MODE jury path in the bot', () => {
     const [filters, coffee] = ['Фильтры, 100 шт', 'Кофе в зёрнах, 1 кг'].map((t) => r.catalog!.products.find((p) => p.title === t)!);
     expect(editProduct(ctx, r.shop.id, coffee.id, { title: 'Кофе свежей обжарки, 1 кг', price: 199000, packSize: { value: 1, unit: 'kg' } })).toMatchObject({ price: 199000, normalizedKey: coffee.normalizedKey });
     expect(() => editProduct(ctx, r.shop.id, coffee.id, { price: 1.5 })).toThrow(/копеек/);
+    expect(editProduct(ctx, r.shop.id, coffee.id, { imageUrl: 'https://img.example.com/coffee.jpg' }).imageUrl).toBe('https://img.example.com/coffee.jpg');
+    expect(() => editProduct(ctx, r.shop.id, coffee.id, { imageUrl: 'javascript:alert(1)' })).toThrow(/http/);
+    expect(editProduct(ctx, r.shop.id, coffee.id, { imageUrl: null }).imageUrl).toBeNull();
+    const pics = await createShop(ctx, { name: 'Фото', category: 'other', demoToken: true, rows: [{ Наименование: 'Миска, 1 шт', Цена: '300', Фото: 'https://img.example.com/b.png' }, { Наименование: 'Мяч, 1 шт', Цена: '200', Фото: 'не ссылка' }] });
+    expect(pics.catalog!.products.map((p) => [p.title.slice(0, 4), p.imageUrl])).toEqual([['Миск', 'https://img.example.com/b.png'], ['Мяч,', null]]);
     expect(deleteProduct(ctx, r.shop.id, filters.id)).toEqual({ ok: true, hidden: false });
     const { buyer } = join(ctx, r.shop.inviteCode, { telegramId: 778, name: 'Гость' });
     expect(demoPastPurchase(ctx, buyer.id, r.shop.id)).toBe('Кофе свежей обжарки, 1 кг');

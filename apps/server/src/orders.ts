@@ -24,7 +24,7 @@ import {
   type MandateRow,
   type OrderRow,
 } from './db/repo.ts';
-import { aiCached } from './aicache.ts';
+import { aiCached, aiFixture } from './aicache.ts';
 import { HttpError } from './errors.ts';
 import { hasContact, requireMember } from './shops.ts';
 import { rub, ruDate } from './util.ts';
@@ -87,9 +87,12 @@ export async function maybeOffer(ctx: Ctx, buyerId: string, shopId: string, demo
     const title = productById(ctx.db, items[0].productId)!.title;
     // the LLM gets AI_OFFER_TIMEOUT_MS (default 15 s, one retry, cached); slower or failed → the deterministic text
     const input = { productTitle: title, intervalDays: offer.intervalDays, budgetPerOrder: offer.budgetPerOrder, budgetPerMonth: offer.budgetPerMonth, basedOn: estimate.basedOn };
-    const { result: text, source } =
-      (await aiCached(ctx, 'explainOffer', input, () => ctx.ports.ai.explainOffer(input), Number(process.env.AI_OFFER_TIMEOUT_MS) || 15_000)) ??
-      { result: offer.explanation, source: 'fallback' as const };
+    // DEMO_MODE web-tour buyers never call the live LLM: the recorded real answer, else the code text
+    const tourBuyer = demoIntro !== undefined && buyerById(ctx.db, buyerId)?.telegramId == null; // demoIntro: DEMO_MODE storefront payment
+    const ai = tourBuyer
+      ? await aiFixture<string>(ctx, 'explainOffer', input)
+      : await aiCached(ctx, 'explainOffer', input, () => ctx.ports.ai.explainOffer(input), Number(process.env.AI_OFFER_TIMEOUT_MS) || 15_000);
+    const { result: text, source } = ai ?? { result: offer.explanation, source: 'fallback' as const };
     const mandate: MandateRow = {
       id: newId(),
       shopId,
