@@ -2,7 +2,7 @@
 // invoice link, new card, refunds, and polling YooKassa for payments, invoices and receipts.
 import { decideCharge, transition } from '@regulyar/core';
 import { findPaymentByChargeRef } from '@regulyar/yookassa';
-import { logEvent, moveOrder, nowIso, tellBuyer, yk, type Ctx } from './ctx.ts';
+import { logEvent, moveOrder, nowIso, tellBuyer, tellShop, yk, type Ctx } from './ctx.ts';
 import { buyerById, logPayment, many, mandateById, orderById, productById, shopById, update, type OrderRow } from './db/repo.ts';
 import { HttpError } from './errors.ts';
 import { monthToDate, receiptFor, settlePaid } from './orders.ts';
@@ -99,6 +99,8 @@ async function failCharge(ctx: Ctx, o: OrderRow, reason: string) {
       [[{ text: 'Повторить', data: `o:${o.id}:retry` }, { text: 'Другая карта', data: `o:${o.id}:new_card` }]],
       refs(o),
     );
+  if (!retry)
+    await tellShop(ctx, shopById(ctx.db, o.shopId)!, `Не прошло списание ${rub(o.total)} у покупателя ${buyerById(ctx.db, o.buyerId)!.name}: ${reason}. Покупателю предложили повторить или привязать другую карту.`, [], refs(o));
   return o;
 }
 

@@ -93,6 +93,8 @@ export async function mandateAction(
     const after = mandateById(ctx.db, id)!;
     if (action === 'accept') {
       logEvent(ctx, 'buyer', 'mandate.accepted', `Поручение создано (${buyer.name}): до ${rub(after.budgetPerOrder)} за раз, до ${rub(after.budgetPerMonth)} в месяц`, {}, r);
+      const items = after.items.map((i) => `${productById(ctx.db, i.productId)?.title ?? 'Товар'} × ${i.qty}`).join(', ');
+      await tellShop(ctx, shopById(ctx.db, after.shopId)!, `Новое поручение: ${buyer.name} — ${items}, каждые ~${after.intervalDays} дн., до ${rub(after.budgetPerOrder)} за раз. Следующий заказ — около ${ruDate(after.nextOrderAt!)}.`, [], r);
       if (ctx.config.demoMode)
         await tellBuyer(
           ctx,

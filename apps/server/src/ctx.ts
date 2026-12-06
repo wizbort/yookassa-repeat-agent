@@ -22,6 +22,8 @@ export interface Config {
   /** where the web app lives (links in messages) */
   publicUrl: string;
   botUsername: string;
+  /** separate Telegram bot for shop owners (onboarding + operational messages) */
+  shopBotUsername: string;
   botToken: string;
   demoMode: boolean;
   /** used for demo shops seeded without their own token */

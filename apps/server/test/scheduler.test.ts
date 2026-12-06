@@ -62,8 +62,10 @@ describe('scheduler with a fake clock', () => {
 
     await advance(t, HOUR + 1000);
     expect(orderOf(ctx, o.id)).toMatchObject({ status: 'failed', chargeAttempts: 2, nextAttemptAt: null });
-    expect(sent.at(-1)!.text).toMatch(/недостаточно средств/);
-    expect(JSON.stringify(sent.at(-1)!.buttons)).toMatch(/new_card/);
+    const toMaria = sent.filter((x) => x.to === 'Мария').at(-1)!;
+    expect(toMaria.text).toMatch(/недостаточно средств/);
+    expect(JSON.stringify(toMaria.buttons)).toMatch(/new_card/);
+    expect(sent.at(-1)).toMatchObject({ to: 'Хвост и Миска' }); // the shop is told too (shop bot)
 
     const linked = await orderAction(ctx, o.id, 'new_card');
     expect(linked.status).toBe('invoiced');

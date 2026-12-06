@@ -23,6 +23,7 @@ With no `.env` it still runs: the YooKassa client is an in-memory stub, the AI u
 | `YOOKASSA_MCP_URL`, `YOOKASSA_MCP_TOKEN` | Demo shops use this token. Without it, all payments go to the offline stub. |
 | `YOOKASSA_OFFLINE=1` | Forces the stub even when a token exists. |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` | Bot on, using long polling. The username is read from Telegram when not set. |
+| `TELEGRAM_SHOP_BOT_TOKEN`, `TELEGRAM_SHOP_BOT_USERNAME` | Separate bot for shop owners: connect a shop, /dashboard, stock confirmation, new mandates, failed charges. Same process, long polling. |
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | OpenAI-compatible LLM for `@regulyar/ai`. |
 | `AI_OFFER_TIMEOUT_MS`, `AI_CATALOG_TIMEOUT_MS`, `AI_CATALOG_NAMES_TIMEOUT_MS` | How long to wait for the LLM (offer text, price-list cleanup, product names) before the code fallback. Defaults: 15000, 25000, 20000. There is one retry. LLM answers are cached by content in `ai_cache`, including late ones. |
 | `DEMO_AI_DELAY_MS` | DEMO_MODE: pause before serving the recorded offer text. Default 5000. |
@@ -83,7 +84,7 @@ All money is in integer kopecks. Errors come as `{ "error": "русский те
 ## Bot
 
 - **Buyer.** `/start <inviteCode>` joins a shop and asks once for an email or phone (needed for the receipt). The menu has «Мои магазины» (storefront as a Mini App, plus a browser link) and «Мои поручения» (pause, budget, cancel). Buyers get offers, reminders with 5 buttons and failed-charge buttons. Free text is understood by `ai.parseReply`.
-- **Shop owner.** `/shop` connects a shop in steps: name, category, YooKassa token (the message is deleted at once), stock mode, then a CSV price list or «демо». The owner gets the invite link, a QR code, the cabinet link and its key. `/dashboard` gives a summary. Stock confirmation comes as buttons.
+- **Shop owner (separate shop bot).** `/start` connects a shop in steps: name, category, YooKassa token (the message is deleted at once), stock mode, then a CSV price list or «демо». The owner gets the invite link, a QR code, the cabinet link and its key. `/dashboard` gives a summary. Stock confirmation comes as buttons.
 
 ## Demo AI fixtures
 

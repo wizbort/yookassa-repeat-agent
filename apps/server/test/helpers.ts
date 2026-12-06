@@ -25,6 +25,7 @@ export function makeCtx(opts: { demoMode?: boolean } = {}) {
       appSecret: 'test-secret',
       publicUrl: 'https://regulyar.test',
       botUsername: 'regulyar_bot',
+      shopBotUsername: '',
       botToken: '123:test',
       demoMode: opts.demoMode ?? true,
       defaultMcpToken: '',

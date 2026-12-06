@@ -1,7 +1,8 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from './app.ts';
-import { startBot } from './bot.ts';
+import { startBuyerBot } from './bot.ts';
+import { startShopBot } from './shopbot.ts';
 import type { Ctx, Notifier } from './ctx.ts';
 import { openDb } from './db/index.ts';
 import { createPorts } from './ports.ts';
@@ -20,6 +21,7 @@ const config: Ctx['config'] = {
   appSecret: env.APP_SECRET || 'dev-only-secret',
   publicUrl: (env.PUBLIC_URL || `http://localhost:${port}`).replace(/\/$/, ''),
   botUsername: env.TELEGRAM_BOT_USERNAME || '',
+  shopBotUsername: env.TELEGRAM_SHOP_BOT_USERNAME || '',
   botToken: env.TELEGRAM_BOT_TOKEN || '',
   demoMode: env.DEMO_MODE === '1',
   defaultMcpToken: env.YOOKASSA_MCP_TOKEN || '',
@@ -36,8 +38,11 @@ const ctx: Ctx = { db, clock: demoClock(), ports: createPorts(env), notifier: si
 const seeded = env.SEED !== '0' && (await seedDemo(ctx, readSeedOutput(config.seedOutputPath), { water: env.SEED_WATER === '1' }));
 if (seeded) console.log(`demo data seeded; cabinet of «${seeded.shop.name}»: ${config.publicUrl}/shop/${seeded.shop.id} key ${seeded.adminToken}`);
 
-const bot = config.botToken ? await startBot(ctx, config.botToken) : null;
-if (!bot) console.log('Telegram bot is off (no TELEGRAM_BOT_TOKEN or Telegram unreachable); the web inbox still works');
+// two bots in one process: buyers (TELEGRAM_BOT_TOKEN) and shop owners (TELEGRAM_SHOP_BOT_TOKEN)
+const shopBot = env.TELEGRAM_SHOP_BOT_TOKEN ? await startShopBot(ctx, env.TELEGRAM_SHOP_BOT_TOKEN) : null;
+const bot = config.botToken ? await startBuyerBot(ctx, config.botToken) : null;
+if (!bot) console.log('buyer bot is off (no TELEGRAM_BOT_TOKEN or Telegram unreachable); the web inbox still works');
+if (!shopBot) console.log('shop bot is off (no TELEGRAM_SHOP_BOT_TOKEN); shops use the web cabinet');
 
 const app = buildApp(ctx);
 await app.listen({ port, host: env.HOST || '0.0.0.0' });
@@ -48,6 +53,7 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const)
   process.once(sig, async () => {
     stop();
     await bot?.stop();
+    await shopBot?.stop();
     await app.close();
     process.exit(0);
   });

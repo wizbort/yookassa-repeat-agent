@@ -1,35 +1,21 @@
-// Telegram bot (grammY, long polling). Every buyer screen also exists in the web app,
-// because Telegram is throttled in Russia; the bot is a convenient channel, not the only one.
-import { Bot, InlineKeyboard, InputFile, Keyboard, type Context } from 'grammy';
-import QRCode from 'qrcode';
-import type { ShopCategory } from '@regulyar/core';
+// Buyer bot (grammY, long polling). Every buyer screen also exists in the web app, because Telegram
+// is throttled in Russia; the bot is a convenient channel, not the only one. Shops use shopbot.ts.
+import { Bot, InlineKeyboard, Keyboard, type Context } from 'grammy';
 import { handleAction, handleText } from './actions.ts';
 import { logEvent, type Button, type Ctx } from './ctx.ts';
 import { buyerByTelegram, many, mandateById, one, productById, type MandateRow, type ShopRow } from './db/repo.ts';
 import { mandateAction } from './flow.ts';
 import { buyerToken } from './auth.ts';
 import { demoPastPurchase } from './seed.ts';
-import { buyerShops, createShop, dashboard, demoStep1Text, hasContact, HttpError, joinShop, setContact } from './shops.ts';
+import { buyerShops, demoStep1Text, hasContact, HttpError, joinShop, setContact } from './shops.ts';
 import { rub, ruDate } from './util.ts';
 
-type Draft = { name?: string; category?: ShopCategory; token?: string; stockMode?: 'auto' | 'manual' };
-type State =
-  | { kind: 'contact'; shopId?: string; again?: string | null }
-  | { kind: 'budget'; mandateId: string }
-  | { kind: 'shop'; step: 'name' | 'category' | 'token' | 'stock' | 'catalog'; draft: Draft };
+type State = { kind: 'contact'; shopId?: string; again?: string | null } | { kind: 'budget'; mandateId: string };
 
 const MENU = new Keyboard().text('Мои магазины').text('Мои поручения').resized();
-const CATS: [ShopCategory, string][] = [
-  ['pets', 'Зоотовары'],
-  ['water', 'Вода'],
-  ['coffee', 'Кофе'],
-  ['supplements', 'БАДы, спортпит'],
-  ['other', 'Другое'],
-];
-const DEMO_CSV = `название;цена;категория\nКофе в зёрнах, свежая обжарка, 1 кг;1890;Кофе\nКофе в зёрнах, свежая обжарка, 250 г;590;Кофе\nФильтры бумажные, 100 шт;290;Аксессуары`;
 
 // Telegram rejects buttons pointing to localhost; such links go into the text instead.
-const publicLink = (url: string) => /^https?:\/\//.test(url) && !/\/\/(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(url);
+export const publicLink = (url: string) => /^https?:\/\//.test(url) && !/\/\/(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(url);
 
 export function keyboard(rows: Button[][] = []) {
   const kb = new InlineKeyboard();
@@ -44,7 +30,7 @@ export function keyboard(rows: Button[][] = []) {
   return any ? kb : undefined;
 }
 
-const fallbackLinks = (rows: Button[][] = []) =>
+export const fallbackLinks = (rows: Button[][] = []) =>
   rows.flat().filter((b) => b.url && !publicLink(b.url)).map((b) => `\n${b.text}: ${b.url}`).join('');
 
 /** Web link with a signed buyer token: works outside Telegram too (Telegram is throttled in Russia). */
@@ -59,7 +45,7 @@ function storefrontButton(ctx: Ctx, shop: { inviteCode: string; name: string }, 
   return publicLink(web) ? kb.url('Открыть в браузере', web) : mini.startsWith('https://') ? kb : undefined;
 }
 
-export async function startBot(ctx: Ctx, token: string) {
+export async function startBuyerBot(ctx: Ctx, token: string) {
   const bot = new Bot(token);
   try {
     const me = await bot.api.getMe();
@@ -74,16 +60,14 @@ export async function startBot(ctx: Ctx, token: string) {
     async buyer(buyer, text, buttons) {
       if (buyer.telegramId) await bot.api.sendMessage(buyer.telegramId, text + fallbackLinks(buttons), { reply_markup: keyboard(buttons) });
     },
-    async shop(shop, text, buttons) {
-      if (shop.ownerTelegramId) await bot.api.sendMessage(shop.ownerTelegramId, `«${shop.name}»: ${text}${fallbackLinks(buttons)}`, { reply_markup: keyboard(buttons) });
-    },
+    // shop owners get operational messages from the shop bot (started first), not from this one
+    shop: ctx.notifier.shop,
   };
 
   const buyerOf = (c: Context) => (c.from ? buyerByTelegram(ctx.db, c.from.id) : undefined);
-  const ownedShops = (tg: number) => many<ShopRow>(ctx.db, 'SELECT * FROM shops WHERE owner_telegram_id = ? ORDER BY created_at', tg);
   const askContact = (c: Context, shopId?: string, again?: string | null) => {
     states.set(c.chat!.id, { kind: 'contact', shopId, again });
-    const text = ctx.config.demoMode ? 'Для чека нужен email — подойдёт любой, это тест. Напишите его в ответ.' : 'Для чека 54-ФЗ нужен email или телефон — спросим один раз. Напишите email или нажмите кнопку.';
+    const text = `Для чека нужен email или телефон — напишите email или нажмите «Отправить телефон».${ctx.config.demoMode ? ' Для теста подойдёт любой email.' : ''}`;
     return c.reply(text, {
       reply_markup: new Keyboard().requestContact('Отправить телефон').resized().oneTime(),
     });
@@ -122,7 +106,7 @@ export async function startBot(ctx: Ctx, token: string) {
       }
     }
     if (buyerOf(c)) return c.reply('С возвращением! Меню внизу.', { reply_markup: MENU });
-    return c.reply('Это Регуляр — повторные заказы в одно «да». Откройте ссылку-приглашение вашего магазина. Вы магазин? Наберите /shop.');
+    return c.reply(`Это Регуляр — повторные заказы в одно «да». Откройте ссылку-приглашение вашего магазина.${shopBotHint(ctx)}`);
   });
 
   bot.hears('Мои магазины', async (c) => {
@@ -162,34 +146,18 @@ export async function startBot(ctx: Ctx, token: string) {
     }
   });
 
-  bot.command('shop', async (c) => {
-    const mine = ownedShops(c.from!.id);
-    if (mine.length && c.match?.trim() !== 'new') {
-      for (const s of mine) await c.reply(summary(ctx, s));
-      return c.reply('Подключить ещё один магазин: /shop new');
-    }
-    states.set(c.chat.id, { kind: 'shop', step: 'name', draft: {} });
-    return c.reply('Подключим магазин за минуту: название, категория, токен MCP ЮKassa и прайс. Как называется магазин?');
-  });
-
-  bot.command('dashboard', async (c) => {
-    const mine = ownedShops(c.from!.id);
-    if (!mine.length) return c.reply('У вас нет подключённых магазинов. /shop — подключить.');
-    for (const s of mine) await c.reply(summary(ctx, s));
-  });
 
   bot.on('callback_query:data', async (c) => {
     const data = c.callbackQuery.data;
     const chatId = c.chat?.id ?? c.from.id;
     try {
-      if (data.startsWith('w:')) return await wizardButton(c, data);
       const buyer = buyerOf(c);
       if (data.endsWith(':budget')) {
         states.set(chatId, { kind: 'budget', mandateId: data.split(':')[1] });
         await c.answerCallbackQuery();
         return c.reply('Напишите бюджет в рублях: за раз и в месяц, например «3000 10000».');
       }
-      const reply = await handleAction(ctx, data, data.startsWith('s:') ? { shopOwnerTelegramId: c.from.id } : { buyerId: buyer?.id ?? '-' });
+      const reply = await handleAction(ctx, data, { buyerId: buyer?.id ?? '-' });
       await c.answerCallbackQuery({ text: reply.slice(0, 190) });
       await c.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => {});
     } catch (e) {
@@ -197,34 +165,6 @@ export async function startBot(ctx: Ctx, token: string) {
     }
   });
 
-  async function wizardButton(c: Context, data: string) {
-    const st = states.get(c.chat!.id);
-    await c.answerCallbackQuery();
-    if (st?.kind !== 'shop') return;
-    const [, field, value] = data.split(':');
-    if (field === 'cat' && st.step === 'category') {
-      st.draft.category = value as ShopCategory;
-      st.step = 'token';
-      return c.reply('Пришлите токен MCP ЮKassa (личный кабинет → Интеграция). Сообщение с токеном сразу удалим. Для демо напишите «пропустить».');
-    }
-    if (field === 'stock' && st.step === 'stock') {
-      st.draft.stockMode = value === 'auto' ? 'auto' : 'manual';
-      st.step = 'catalog';
-      return c.reply('Пришлите прайс: CSV-файл или текст (название;цена;категория). ИИ разложит по категориям и извлечёт фасовку. Для примера напишите «демо».');
-    }
-  }
-
-  async function finishShop(c: Context, draft: Draft, csv: string) {
-    states.delete(c.chat!.id);
-    const r = await createShop(ctx, { name: draft.name!, category: draft.category!, token: draft.token, stockMode: draft.stockMode, ownerTelegramId: c.from!.id, csv });
-    await c.reply(
-      `Готово! «${r.shop.name}»: ${r.catalog?.products.length ?? 0} товаров на витрине.\n` +
-        `Ссылка для покупателей: ${r.inviteUrl}\nВеб-версия (если Telegram тормозит): ${r.shop.webUrl}\n` +
-        `Кабинет: ${ctx.config.publicUrl}/shop/${r.shop.id}\nКлюч кабинета (показываем один раз, сохраните): ${r.adminToken}`,
-    );
-    const png = await QRCode.toBuffer(r.inviteUrl, { width: 512, margin: 2 });
-    await c.replyWithPhoto(new InputFile(png, 'qr.png'), { caption: 'QR для чека, упаковки или кассы' });
-  }
 
   bot.on('message:contact', async (c) => {
     const buyer = buyerOf(c);
@@ -236,21 +176,6 @@ export async function startBot(ctx: Ctx, token: string) {
     return c.reply('Спасибо, чеки будут приходить на этот номер.', { reply_markup: MENU });
   });
 
-  bot.on('message:document', async (c) => {
-    const st = states.get(c.chat.id);
-    if (st?.kind !== 'shop' || st.step !== 'catalog') return c.reply('Файл не ждали. Подключить магазин: /shop');
-    const doc = c.message.document;
-    if ((doc.file_size ?? 0) > 2_000_000) return c.reply('Файл больше 2 МБ — пришлите CSV поменьше.');
-    if (!/\.(csv|txt)$/i.test(doc.file_name ?? '')) return c.reply('Пока понимаем CSV (Excel → «Сохранить как CSV»).');
-    const file = await c.getFile();
-    const res = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`);
-    try {
-      await finishShop(c, st.draft, await res.text());
-    } catch (e) {
-      states.set(c.chat.id, st);
-      await c.reply(e instanceof HttpError ? e.message : 'Не получилось прочитать прайс.');
-    }
-  });
 
   bot.on('message:text', async (c) => {
     const text = c.message.text.trim();
@@ -272,49 +197,17 @@ export async function startBot(ctx: Ctx, token: string) {
         states.delete(c.chat.id);
         return c.reply(`Бюджет: до ${rub(perOrder)} за раз, до ${rub(perMonth)} в месяц.`);
       }
-      if (st?.kind === 'shop') return await wizardText(c, st, text);
       if (buyer) return c.reply(await handleText(ctx, buyer.id, text));
-      return c.reply('Откройте ссылку-приглашение магазина, чтобы подключиться. Магазинам — /shop.');
+      return c.reply(`Откройте ссылку-приглашение магазина, чтобы подключиться.${shopBotHint(ctx)}`);
     } catch (e) {
       return c.reply(e instanceof HttpError ? e.message : 'Что-то пошло не так, попробуйте ещё раз.');
     }
   });
 
-  async function wizardText(c: Context, st: Extract<State, { kind: 'shop' }>, text: string) {
-    if (st.step === 'name') {
-      st.draft.name = text.slice(0, 80);
-      st.step = 'category';
-      const kb = new InlineKeyboard();
-      CATS.forEach(([v, label], i) => (kb.text(label, `w:cat:${v}`), i % 2 ? kb.row() : kb));
-      return c.reply('Категория:', { reply_markup: kb });
-    }
-    if (st.step === 'token') {
-      st.draft.token = /^пропуст/i.test(text) ? '' : text;
-      await c.api.deleteMessage(c.chat!.id, c.message!.message_id).catch(() => {});
-      st.step = 'stock';
-      return c.reply(`${st.draft.token ? 'Токен сохранён в зашифрованном виде.' : 'Без токена — демо-режим.'} Как подтверждаем наличие перед списанием?`, {
-        reply_markup: new InlineKeyboard().text('МойСклад — автоматически', 'w:stock:auto').row().text('Подтверждаю вручную в боте', 'w:stock:manual'),
-      });
-    }
-    if (st.step === 'catalog') return finishShop(c, st.draft, /^демо$/i.test(text) ? DEMO_CSV : text);
-    return c.reply('Нажмите одну из кнопок выше.');
-  }
 
   bot.catch((err) => console.error('bot error', err.error));
-  void bot.start({ onStart: (me) => console.log(`bot @${me.username} polling`) });
+  void bot.start({ onStart: (me) => console.log(`buyer bot @${me.username} polling`) });
   return bot;
 }
 
-function summary(ctx: Ctx, shop: ShopRow) {
-  const d = dashboard(ctx, shop.id);
-  const top = d.forecastDemand.slice(0, 3).map((p) => `• ${p.title}: ${p.qty} ${p.unit} на ${rub(p.revenue)}`).join('\n');
-  return (
-    `«${shop.name}»\nПокупателей с поручениями: ${d.regularBuyers.filter((b) => b.mandateStatus === 'active').length}\n` +
-    `Прогноз выручки по поручениям на 30 дней: ${rub(d.forecastRevenue)}\n` +
-    (top ? `Спрос на 30 дней (для закупки):\n${top}\n` : '') +
-    `Ближайших заказов: ${d.upcomingOrders.length}` +
-    (d.pendingStock.length ? `\nЖдут подтверждения наличия: ${d.pendingStock.length}` : '') +
-    (d.lostByStockTimeout.text ? `\n${d.lostByStockTimeout.text}` : '') +
-    `\nСсылка-приглашение: ${d.shop.inviteUrl}\nКабинет: ${ctx.config.publicUrl}/shop/${shop.id}`
-  );
-}
+const shopBotHint = (ctx: Ctx) => (ctx.config.shopBotUsername ? ` Вы магазин? Подключение — @${ctx.config.shopBotUsername}.` : '');
