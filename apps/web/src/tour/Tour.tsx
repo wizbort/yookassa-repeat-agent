@@ -296,11 +296,10 @@ const STEPS: Step[] = [
     before: async () => {
       invoiceSkipped = false;
       try {
-        const next = (await api.getMandates()).find((m) => m.nextOrder)?.nextOrder;
-        if (!next) throw new Error('no next order');
-        if (sessionStorage.getItem('regulyar.tour.invoiced') === next.id) return;
-        await api.tourInvoice(next.id);
-        sessionStorage.setItem('regulyar.tour.invoiced', next.id);
+        const shop = ctx().shop?.id ?? '';
+        if (sessionStorage.getItem('regulyar.tour.invoiced') === shop) return;
+        await api.tourInvoice();
+        sessionStorage.setItem('regulyar.tour.invoiced', shop);
       } catch {
         invoiceSkipped = true;
       }

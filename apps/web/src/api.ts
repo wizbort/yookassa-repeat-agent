@@ -252,7 +252,7 @@ export interface Api {
   /** Partial refund of a paid order (buyer): POST /api/orders/:id/action {action:'refund', amount}. */
   refundOrder(orderId: Id, amount: Kopecks): Promise<unknown>;
   /** DEMO_MODE: the mandate's next order goes over budget → create_invoice + get_invoice (payment link). */
-  tourInvoice(orderId: Id): Promise<unknown>;
+  tourInvoice(): Promise<{ invoiceId: string; url: string; status: string; amount: Kopecks }>;
   /** Seeded demo shop dashboard, masked, no auth (for the jury). */
   demoDashboard(shop?: 'hvost' | 'rodnik'): Promise<Dashboard>;
   demoBuyers(): Promise<DemoBuyer[]>;
@@ -363,7 +363,7 @@ export const httpApi: Api = {
   demoBuyers: () => req('GET', '/api/demo/buyers'),
   tourPay: (orderId) => req('POST', '/api/demo/tour/pay', { orderId }, buyerHeaders()),
   getShopMcp: (shopId) => req('GET', `/api/shops/${e(shopId)}/mcp`, undefined, adminHeaders(shopId)),
-  tourInvoice: (orderId) => req('POST', '/api/demo/tour/invoice', { orderId }, buyerHeaders()),
+  tourInvoice: () => req('POST', '/api/demo/tour/invoice', {}, buyerHeaders()), // {} = the buyer's latest active mandate
   refundOrder: (orderId, amount) => req('POST', `/api/orders/${e(orderId)}/action`, { action: 'refund', amount }, buyerHeaders()),
   getInbox: () => req('GET', '/api/buyers/me/inbox', undefined, buyerHeaders()),
   pressButton: (data) => req('POST', '/api/actions', { data }, buyerHeaders()),
