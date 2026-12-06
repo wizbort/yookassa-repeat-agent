@@ -110,7 +110,7 @@ export function createMockApi(): Api {
   const self: Api = {
     async createShop(input) {
       if (!input.name.trim()) fail(400, 'Укажите название магазина');
-      if (input.token.trim().length < 8) fail(400, 'Токен ЮKassa не похож на настоящий');
+      if (!input.demoToken && input.token.trim().length < 8) fail(400, 'Ключ ЮKassa не похож на настоящий');
       const code = translit(input.name).slice(0, 12) || `shop${shops.length + 1}`;
       const shop: ShopPublic = {
         id: `shop_${code}_${++seq}`,
@@ -136,6 +136,15 @@ export function createMockApi(): Api {
     },
     async getDashboard(shopId) {
       return wait(dashboardFor(shopOr404(shopId), events));
+    },
+    async updateProduct(_shopId, productId, patch) {
+      const p = products.find((x) => x.id === productId) ?? fail(404, 'Товар не найден');
+      Object.assign(p, patch);
+      return wait(p, 150);
+    },
+    async deleteProduct(_shopId, productId) {
+      products = products.filter((x) => x.id !== productId);
+      return wait({ ok: true as const }, 150);
     },
     async confirmStock(_shopId, orderId) {
       return wait({ ...(asOrder(initialMandates()[0], 'stock_confirmed')), id: orderId });

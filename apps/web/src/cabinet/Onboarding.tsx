@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { api, auth, isMock, type CatalogResult, type RawRow, type ShopCategory, type ShopPublic } from '../api';
-import { pack, rub } from '../format';
-import { Icon, Link, Logo, Tag } from '../ui';
-import { InviteCard } from './InviteCard';
+import { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
+import { api, auth, isMock, type CatalogResult, type Product, type RawRow, type ShopCategory, type ShopPublic } from '../api';
+import { pack, rub, typo } from '../format';
+import { Icon, Link, Logo, Tag, toast } from '../ui';
 import { SAMPLE_ROWS, SAMPLE_WATER, parsePriceList } from './priceList';
 import './cabinet.css';
 
@@ -13,9 +13,10 @@ const CATEGORIES: [ShopCategory, string][] = [
   ['supplements', 'БАДы и спортпит'],
   ['other', 'Другое'],
 ];
-const STEPS = ['Магазин', 'Токен ЮKassa', 'Прайс', 'Ссылка'];
+const STEPS = ['Магазин', 'Ключ ЮKassa', 'Витрина', 'Ссылка и QR'];
+const MCP_DOCS = 'https://yookassa.ru/developers/payment-acceptance/integration-scenarios/mcp-server/configuration';
 
-/** Shop connects in 4 steps: who you are → YooKassa token → price list → invite link. */
+/** Shop connects without developers: name → YooKassa key → AI storefront the shop can edit → link and QR. */
 export default function Onboarding() {
   const preset = new URLSearchParams(location.search).get('preset');
   const [step, setStep] = useState(0);
@@ -24,44 +25,41 @@ export default function Onboarding() {
   const [token, setToken] = useState(isMock ? 'test_demo_token_123' : '');
   const [shop, setShop] = useState<ShopPublic | null>(null);
   const [adminToken, setAdminToken] = useState('');
-  const [copied, setCopied] = useState(false);
-  const [rows, setRows] = useState<RawRow[] | null>(null);
   const [catalog, setCatalog] = useState<CatalogResult | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function guard(fn: () => Promise<void>) {
-    setBusy(true);
+  async function guard(label: string, fn: () => Promise<void>) {
+    setBusy(label);
     setError(null);
     try {
       await fn();
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
-  const connect = () =>
-    guard(async () => {
-      const res = await api.createShop({ name: name.trim(), category, token: token.trim() });
+  const connect = (demoToken: boolean) =>
+    guard(demoToken ? 'demo' : 'connect', async () => {
+      const res = await api.createShop({ name: name.trim(), category, token: demoToken ? '' : token.trim(), demoToken: demoToken || undefined });
       auth.setAdminToken(res.shop.id, res.adminToken);
       setAdminToken(res.adminToken);
       setShop(res.shop);
       setStep(2);
     });
 
-  const upload = (r: RawRow[]) =>
-    guard(async () => {
-      setRows(r);
-      setCatalog(await api.uploadCatalog(shop!.id, r));
+  const upload = (rows: RawRow[]) =>
+    guard('upload', async () => {
+      setCatalog(await api.uploadCatalog(shop!.id, rows));
     });
 
   return (
     <div className="wizard">
       <div className="wizard-head">
         <Logo />
-        <span className="muted small">Подключение магазина</span>
+        <span className="muted">Подключение магазина</span>
       </div>
       <ol className="wizard-steps" aria-label="Шаги подключения">
         {STEPS.map((s, i) => (
@@ -81,10 +79,10 @@ export default function Onboarding() {
           }}
         >
           <h1>Ваш магазин</h1>
-          <p className="lead">Без разработки: токен ЮKassa и прайс — и у магазина есть витрина в боте и ссылка для покупателей.</p>
+          <p className="lead">{typo('Без разработки: ключ ЮKassa и прайс — и у магазина есть витрина в Telegram-боте и ссылка для покупателей.')}</p>
           <label className="field">
             <span>Название, как его знают покупатели</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Хвост и Миска" required />
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Хвост и Миска" required autoFocus />
           </label>
           <div className="field">
             <span>Что продаёте</span>
@@ -109,25 +107,32 @@ export default function Onboarding() {
           className="panel"
           onSubmit={(e) => {
             e.preventDefault();
-            connect();
+            connect(false);
           }}
         >
-          <h1>Токен ЮKassa</h1>
-          <p className="lead">
-            Через него Регуляр принимает оплату, делает повторные списания сохранённым способом, выставляет ссылки на оплату, возвраты и чеки. Хранится
-            зашифрованным и в браузер не возвращается.
-          </p>
+          <h1>Ключ ЮKassa</h1>
+          <p className="lead">{typo('Через него Регуляр принимает оплату, повторно списывает сохранённым способом, выставляет ссылки на оплату и чеки. Хранится зашифрованным.')}</p>
           <label className="field">
-            <span>Токен MCP ЮKassa</span>
-            <input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" required aria-invalid={!!error} />
-            {error ? <p className="error-text">{error}</p> : <small>Проверим его одним запросом списка платежей.</small>}
+            <span>MCP-токен ЮKassa</span>
+            <input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" aria-invalid={!!error} />
+            {error && <p className="error-text">{error}</p>}
           </label>
+          <div className="hint-box">
+            <b>Где взять токен?</b>
+            <p>{typo('Личный кабинет ЮKassa → выпустите MCP-токен. На хакатоне его выдаёт бот @yookassa_hack_dev_bot.')}</p>
+            <a href={MCP_DOCS} target="_blank" rel="noreferrer">
+              Инструкция ЮKassa →
+            </a>
+          </div>
           <div className="wizard-actions">
             <button type="button" className="btn secondary" onClick={() => setStep(0)}>
               Назад
             </button>
-            <button className="btn" disabled={busy}>
-              {busy ? 'Проверяем токен…' : 'Подключить'}
+            <button className="btn" disabled={!!busy || !token.trim()}>
+              {busy === 'connect' ? 'Проверяем ключ…' : 'Подключить'}
+            </button>
+            <button type="button" className="btn ghost" disabled={!!busy} onClick={() => connect(true)}>
+              {busy === 'demo' ? 'Подключаем…' : 'Нет токена — подключить тестовый магазин'}
             </button>
           </div>
         </form>
@@ -135,105 +140,194 @@ export default function Onboarding() {
 
       {step === 2 && shop && (
         <section className="panel">
-          <h1>Прайс-лист</h1>
-          <p className="lead">CSV или Excel как есть. ИИ разложит по категориям, найдёт фасовку и данные для чека и покажет, что поправить.</p>
-          <div className="row">
-            <label className="drop" style={{ flex: 1 }}>
-              <Icon name="upload" size={22} />
-              <span>
-                <b>Загрузить файл</b>
-                <span className="muted small" style={{ display: 'block' }}>
-                  .csv, .xlsx — до 5 000 строк
+          <h1>Витрина</h1>
+          <p className="lead">{typo('Загрузите прайс как есть — ИИ найдёт фасовку, категорию и данные для чека. Поправьте, что нужно: название, цену, наличие.')}</p>
+          {!catalog && (
+            <div className="row">
+              <label className="drop" style={{ flex: 1 }}>
+                <Icon name="upload" size={22} />
+                <span>
+                  <b>Загрузить прайс</b>
+                  <span className="muted" style={{ display: 'block' }}>
+                    CSV или Excel
+                  </span>
                 </span>
-              </span>
-              <input
-                type="file"
-                accept=".csv,.xlsx,.xls,.txt"
-                className="sr-only"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) guard(async () => upload(await parsePriceList(f)));
-                }}
-              />
-            </label>
-            <button className="btn ghost" disabled={busy} onClick={() => upload(category === 'water' ? SAMPLE_WATER : SAMPLE_ROWS)}>
-              Взять пример прайса
-            </button>
-          </div>
-          {busy && <p className="muted" style={{ marginTop: 14 }}>ИИ приводит прайс в порядок…</p>}
+                <input
+                  type="file"
+                  accept=".csv,.xlsx,.xls,.txt"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) guard('upload', async () => setCatalog(await api.uploadCatalog(shop.id, await parsePriceList(f))));
+                  }}
+                />
+              </label>
+              <button className="btn secondary" disabled={!!busy} onClick={() => upload(category === 'water' ? SAMPLE_WATER : SAMPLE_ROWS)}>
+                Взять пример прайса
+              </button>
+            </div>
+          )}
+          {busy === 'upload' && <p className="muted" style={{ marginTop: 16 }}>ИИ собирает витрину…</p>}
           {error && <p className="error-text">{error}</p>}
-          {catalog && rows && (
-            <div style={{ marginTop: 18 }}>
-              <p className="small">
-                Строк в файле: {rows.length} → на витрине: <b>{catalog.products.length}</b>
-                {catalog.warnings.length > 0 && <> · предупреждений: <b>{catalog.warnings.length}</b></>}
-              </p>
+          {catalog && (
+            <>
               {catalog.warnings.length > 0 && (
                 <ul className="warn-list">
                   {catalog.warnings.map((w, i) => (
                     <li key={i}>
-                      Строка {w.row}: {w.message}
+                      Строка {w.row}: {typo(w.message)}
                     </li>
                   ))}
                 </ul>
               )}
-              <div className="scroll-x" style={{ marginTop: 12 }}>
-                <table>
-                  <thead>
-                    <tr><th>Товар</th><th>Категория</th><th>Фасовка</th><th className="r">Цена</th></tr>
-                  </thead>
-                  <tbody>
-                    {catalog.products.map((p) => (
-                      <tr key={p.id}>
-                        <td>
-                          {p.title} {!p.inStock && <Tag kind="warn">нет</Tag>}
-                        </td>
-                        <td className="muted">{p.category}</td>
-                        <td>{pack(p.packSize) || <span className="muted">—</span>}</td>
-                        <td className="num r nowrap">{rub(p.price)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <EditableCatalog shopId={shop.id} initial={catalog.products} />
               <div className="wizard-actions">
-                <button className="btn" onClick={() => setStep(3)}>
-                  Открыть витрину
+                <button className="btn big" onClick={() => setStep(3)}>
+                  Готово — витрина
+                </button>
+                <button className="btn ghost" onClick={() => setCatalog(null)}>
+                  Загрузить другой прайс
                 </button>
               </div>
-            </div>
+            </>
           )}
         </section>
       )}
 
-      {step === 3 && shop && (
-        <div className="stack">
-          <section className="panel">
-            <h1>«{shop.name}» подключён</h1>
-            <p className="lead">Витрина работает в Telegram-боте Регуляр и по обычной ссылке. Поручения агент предложит покупателям сам, со второй покупки.</p>
-            <div className="row">
-              <Link to={`/shop/${encodeURIComponent(shop.id)}`} className="btn">
-                Перейти в кабинет
-              </Link>
-              <Link to={`/s/${encodeURIComponent(shop.inviteCode)}`} className="btn secondary">
-                Открыть витрину
-              </Link>
+      {step === 3 && shop && <Share shop={shop} adminToken={adminToken} />}
+    </div>
+  );
+}
+
+/** AI result per row as tags; title, price and stock edited in place and saved on blur. */
+function EditableCatalog({ shopId, initial }: { shopId: string; initial: Product[] }) {
+  const [items, setItems] = useState(initial);
+  const save = async (p: Product, patch: Partial<Pick<Product, 'title' | 'price' | 'inStock'>>) => {
+    const before = items;
+    setItems((l) => l.map((x) => (x.id === p.id ? { ...x, ...patch } : x)));
+    try {
+      await api.updateProduct(shopId, p.id, patch);
+    } catch (e) {
+      setItems(before);
+      toast(`Не сохранилось: ${(e as Error).message}`);
+    }
+  };
+  const remove = async (p: Product) => {
+    const before = items;
+    setItems((l) => l.filter((x) => x.id !== p.id));
+    try {
+      await api.deleteProduct(shopId, p.id);
+      toast('Товар убран с витрины');
+    } catch (e) {
+      setItems(before);
+      toast(`Не удалилось: ${(e as Error).message}`);
+    }
+  };
+  return (
+    <ul className="edit-list" aria-label="Товары витрины">
+      {items.map((p) => (
+        <li key={p.id} className={p.inStock ? '' : 'off'}>
+          <div className="edit-main">
+            <input
+              className="edit-title"
+              defaultValue={p.title}
+              aria-label="Название"
+              onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== p.title && save(p, { title: e.target.value.trim() })}
+            />
+            <div className="edit-tags">
+              {p.packSize && <Tag kind="violet">фасовка {pack(p.packSize)}</Tag>}
+              <Tag>{p.category}</Tag>
+              <Tag kind="ok" icon="receipt">
+                данные для чека
+              </Tag>
             </div>
-          </section>
-          <section className="panel" style={{ borderColor: 'var(--warn)' }}>
-            <h2>Ключ доступа к кабинету</h2>
-            <p className="muted small" style={{ marginTop: 4 }}>
-              Показываем один раз — у нас хранится только его отпечаток. На этом устройстве вы уже вошли; сохраните ключ, чтобы открыть кабинет с другого.
-            </p>
-            <div className="secret">
-              <input readOnly value={adminToken} onFocus={(e) => e.target.select()} aria-label="Ключ доступа" />
-              <button className="btn sm secondary" onClick={() => navigator.clipboard?.writeText(adminToken).then(() => setCopied(true))}>
-                {copied ? 'Скопировано' : 'Копировать'}
-              </button>
-            </div>
-          </section>
-          <InviteCard shop={shop} />
+          </div>
+          <label className="edit-price">
+            <input
+              inputMode="decimal"
+              defaultValue={String(p.price / 100)}
+              aria-label={`Цена, ₽: ${p.title}`}
+              onBlur={(e) => {
+                const v = Math.round(Number(e.target.value.replace(/\s/g, '').replace(',', '.')) * 100);
+                if (v > 0 && v !== p.price) save(p, { price: v });
+                else e.target.value = String(p.price / 100);
+              }}
+            />
+            <span>₽</span>
+          </label>
+          <label className="edit-stock">
+            <input type="checkbox" checked={p.inStock} onChange={(e) => save(p, { inStock: e.target.checked })} />
+            <span>в наличии</span>
+          </label>
+          <button className="icon-btn" aria-label={`Убрать: ${p.title}`} onClick={() => remove(p)}>
+            <Icon name="x" />
+          </button>
+        </li>
+      ))}
+      {items.length === 0 && <li className="muted">Витрина пуста — загрузите другой прайс.</li>}
+      <li className="edit-total muted">
+        Товаров на витрине: {items.filter((p) => p.inStock).length} из {items.length} · средняя цена{' '}
+        {items.length ? rub(Math.round(items.reduce((s, p) => s + p.price, 0) / items.length / 100) * 100) : '—'}
+      </li>
+    </ul>
+  );
+}
+
+/** Final step: one primary action — download the QR for the counter, the receipt or the package. */
+function Share({ shop, adminToken }: { shop: ShopPublic; adminToken: string }) {
+  const [svg, setSvg] = useState('');
+  useEffect(() => {
+    QRCode.toString(shop.inviteUrl, { type: 'svg', margin: 0, color: { dark: '#14141F', light: '#FFFFFF' } }).then(setSvg, () => setSvg(''));
+  }, [shop.inviteUrl]);
+  const download = async () => {
+    const url = await QRCode.toDataURL(shop.inviteUrl, { width: 1024, margin: 2, color: { dark: '#14141F', light: '#FFFFFF' } });
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `regulyar-${shop.inviteCode}-qr.png`;
+    a.click();
+    toast('QR сохранён');
+  };
+  const copy = (s: string, what: string) => navigator.clipboard?.writeText(s).then(() => toast(`${what} скопирован${what === 'Ключ' ? '' : 'а'}`));
+
+  return (
+    <div className="stack">
+      <section className="panel share">
+        <div className="share-qr" role="img" aria-label="QR-код ссылки-приглашения" dangerouslySetInnerHTML={{ __html: svg }} />
+        <div className="share-main">
+          <h1>{typo(`«${shop.name}» подключён`)}</h1>
+          <p className="lead">{typo('Раздайте ссылку покупателям: на кассе, в чеке, в чате. Со второй покупки агент сам предложит привозить повторно.')}</p>
+          <div className="copy-row">
+            <input readOnly value={shop.inviteUrl} onFocus={(e) => e.target.select()} aria-label="Ссылка-приглашение" />
+            <button className="btn secondary" onClick={() => copy(shop.inviteUrl, 'Ссылка')}>
+              Копировать
+            </button>
+          </div>
+          <div className="wizard-actions">
+            <button className="btn big" onClick={download}>
+              Скачать QR
+            </button>
+            <a className="btn secondary" href={shop.inviteUrl} target="_blank" rel="noreferrer">
+              Открыть как покупатель
+            </a>
+            <Link to={`/shop/${encodeURIComponent(shop.id)}`} className="btn ghost">
+              Открыть кабинет
+            </Link>
+          </div>
         </div>
+      </section>
+      {adminToken && (
+        <section className="panel">
+          <h2>Ключ доступа к кабинету</h2>
+          <p className="muted" style={{ marginTop: 4 }}>
+            {typo('Показываем один раз. На этом устройстве вы уже вошли; сохраните ключ, чтобы открыть кабинет с другого.')}
+          </p>
+          <div className="secret">
+            <input readOnly value={adminToken} onFocus={(e) => e.target.select()} aria-label="Ключ доступа" />
+            <button className="btn sm secondary" onClick={() => copy(adminToken, 'Ключ')}>
+              Копировать
+            </button>
+          </div>
+        </section>
       )}
     </div>
   );

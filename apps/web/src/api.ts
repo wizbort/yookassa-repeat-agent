@@ -38,6 +38,8 @@ export interface CreateShopInput {
   name: string;
   category: ShopCategory;
   token: string;
+  /** DEMO_MODE: connect the server's test YooKassa shop instead of the merchant's own token. */
+  demoToken?: boolean;
   priceList?: RawRow[];
 }
 
@@ -203,6 +205,9 @@ export interface Api {
   createShop(input: CreateShopInput): Promise<CreateShopResult>;
   uploadCatalog(shopId: Id, rows: RawRow[]): Promise<CatalogResult>;
   getDashboard(shopId: Id): Promise<Dashboard>;
+  /** Shop edits the AI-built storefront: title, price (kopecks), in stock. */
+  updateProduct(shopId: Id, productId: Id, patch: Partial<Pick<Product, 'title' | 'price' | 'inStock'>>): Promise<Product>;
+  deleteProduct(shopId: Id, productId: Id): Promise<{ ok: true }>;
   confirmStock(shopId: Id, orderId: Id): Promise<Order>;
   getShopByInvite(inviteCode: string): Promise<ShopPublic>;
   join(inviteCode: string, input: JoinInput): Promise<JoinResult>;
@@ -272,7 +277,7 @@ function adminHeaders(shopId: Id): Record<string, string> {
 
 const BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
 
-async function req<T>(method: 'GET' | 'POST', path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+async function req<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
   const res = await fetch(BASE + path, {
     method,
     headers: body === undefined ? headers : { ...headers, 'Content-Type': 'application/json' },
@@ -298,6 +303,8 @@ export const httpApi: Api = {
   createShop: (input) => req('POST', '/api/shops', input),
   uploadCatalog: (shopId, rows) => req('POST', `/api/shops/${e(shopId)}/catalog`, { rows }, adminHeaders(shopId)),
   getDashboard: (shopId) => req('GET', `/api/shops/${e(shopId)}/dashboard`, undefined, adminHeaders(shopId)),
+  updateProduct: (shopId, productId, patch) => req('PATCH', `/api/shops/${e(shopId)}/products/${e(productId)}`, patch, adminHeaders(shopId)),
+  deleteProduct: (shopId, productId) => req('DELETE', `/api/shops/${e(shopId)}/products/${e(productId)}`, undefined, adminHeaders(shopId)),
   confirmStock: (shopId, orderId) => req('POST', `/api/orders/${e(orderId)}/stock`, {}, adminHeaders(shopId)),
   getShopByInvite: (code) => req('GET', `/api/join/${e(code)}`),
   join: (code, input) => req('POST', `/api/join/${e(code)}`, input, buyerHeaders()),

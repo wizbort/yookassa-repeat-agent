@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
-import { typo } from '../format';
+import { withDemoFallback, type Dashboard } from '../api';
+import { rub, typo } from '../format';
 import { Icon, Link, Logo } from '../ui';
 import './story.css';
 
@@ -143,6 +144,13 @@ function HowItWorks() {
 }
 
 function ForShop() {
+  // Same numbers as /shop/demo: the live demo dashboard (built-in copy if the server is down).
+  const [d, setD] = useState<Dashboard | null>(null);
+  useEffect(() => {
+    withDemoFallback((a) => a.demoDashboard()).then((r) => setD(r.data), () => setD(null));
+  }, []);
+  const regular = d?.regularBuyers.length;
+  const mandates = d?.regularBuyers.filter((b) => b.mandateStatus === 'active').length;
   return (
     <div className="split">
       <div className="say">
@@ -156,19 +164,19 @@ function ForShop() {
         </Link>
       </div>
       <div className="shop-preview" aria-label="Кабинет магазина «Хвост и Миска»">
-        <p className="muted">Кабинет «Хвост и Миска»</p>
+        <p className="muted">Кабинет «{d?.shop.name ?? 'Хвост и Миска'}»</p>
         <div className="pv-row">
           <div>
-            <b className="num">4</b>
-            <span>покупателя с регулярным спросом</span>
+            <b className="num">{regular ?? '—'}</b>
+            <span>с регулярным спросом</span>
           </div>
           <div>
-            <b className="num">3</b>
-            <span>поручения</span>
+            <b className="num">{mandates ?? '—'}</b>
+            <span>с поручением</span>
           </div>
         </div>
         <div className="pv-big">
-          <b className="num">{typo('15 230 ₽')}</b>
+          <b className="num">{d ? rub(d.forecastRevenue) : '—'}</b>
           <span>{typo('выручка по поручениям на 30 дней')}</span>
         </div>
         <svg className="pv-chart" viewBox="0 0 300 80" aria-hidden>

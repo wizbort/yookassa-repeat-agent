@@ -81,3 +81,34 @@
   .invite-card { grid-template-columns: 1fr; }
   .wizard-steps li span { display: none; }
 }
+
+/* onboarding v2: hint, editable storefront, share */
+.wizard { max-width: 880px; }
+.wizard .lead, .wizard .muted { font-size: 15px; }
+.hint-box { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; padding: 16px; border-radius: 12px; background: var(--surface-2); font-size: 15px; }
+.hint-box a { font-weight: 600; }
+.wizard-actions { flex-wrap: wrap; align-items: center; }
+.btn.big { min-height: 52px; padding: 0 24px; font-size: 17px; }
+.edit-list { list-style: none; margin: 16px 0 0; padding: 0; }
+.edit-list > li { display: grid; grid-template-columns: minmax(0, 1fr) 128px 132px 44px; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.edit-list > li.off .edit-main { opacity: 0.55; }
+.edit-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.edit-title { min-height: 40px; padding: 6px 10px; border-color: transparent; background: transparent; font-weight: 600; font-size: 15px; }
+.edit-title:hover { border-color: var(--line-strong); }
+.edit-tags { display: flex; gap: 6px; flex-wrap: wrap; padding-left: 10px; }
+.edit-tags .tag { font-size: 13px; height: 24px; }
+.edit-price { display: flex; align-items: center; gap: 6px; margin: 0; }
+.edit-price input { min-height: 40px; text-align: right; font-variant-numeric: tabular-nums; }
+.edit-price span { font-weight: 600; color: var(--text-2); }
+.edit-stock { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; color: var(--text-2); cursor: pointer; }
+.edit-stock input { width: 18px; height: 18px; min-height: 0; accent-color: var(--primary); }
+.edit-list > li.edit-total { display: block; border-bottom: 0; font-size: 14px; }
+.share { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 32px; align-items: center; }
+.share-qr { width: 240px; height: 240px; padding: 16px; background: #fff; border: 1px solid var(--line); border-radius: 16px; }
+.share-qr svg { display: block; width: 100%; height: 100%; }
+.share-main .copy-row { margin-top: 16px; }
+@media (max-width: 760px) {
+  .edit-list > li { grid-template-columns: minmax(0, 1fr) 44px; }
+  .edit-price, .edit-stock { grid-column: 1; }
+  .share { grid-template-columns: 1fr; justify-items: center; }
+}
