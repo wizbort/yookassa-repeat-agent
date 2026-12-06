@@ -216,7 +216,15 @@ export function demoPastPurchase(ctx: Ctx, buyerId: string, shopId: string): str
   const bySku = (sku: string) => catalog.find((p) => p.sku === sku);
   // the seeded pet shop: the same basket as its other buyers; elsewhere the first packed product
   const picked = [bySku('RC-URI-2'), bySku('LITTER-10')].filter((p): p is ProductRow => !!p);
-  const main = picked[0] ?? catalog.find((p) => p.packSize) ?? catalog[0];
+  // a good «привозить, когда заканчивается» story: food by the kg, then litter/water, then the priciest packed product
+  const text = (p: ProductRow) => `${p.title} ${p.category}`.toLowerCase();
+  const byPrice = [...catalog].sort((a, b) => b.price - a.price);
+  const main =
+    picked[0] ??
+    byPrice.find((p) => /корм/.test(text(p)) && p.packSize?.unit === 'kg') ??
+    byPrice.find((p) => /наполнител|вода|воды/.test(text(p))) ??
+    byPrice.find((p) => p.packSize) ??
+    byPrice[0];
   if (!main) return null;
   const items = (picked.length ? picked : [main]).map((p) => ({ productId: p.id, qty: 1, price: p.price }));
   recordPurchase(ctx, { shopId, buyerId, paymentId: null, items, paidAt: addDays(nowIso(ctx), -28), source: 'import' });

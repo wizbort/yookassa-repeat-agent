@@ -53,6 +53,13 @@ describe('DEMO_MODE jury path in the bot', () => {
     const { createShop, editProduct, deleteProduct, joinShop: join } = await import('../src/shops.ts');
     const r = await createShop(ctx, { name: 'Кофейня', category: 'coffee', demoToken: true, rows: [{ Наименование: 'Фильтры, 100 шт', Цена: '290' }, { Наименование: 'Кофе в зёрнах, 1 кг', Цена: '1890' }] });
     expect(r.shop.isTest).toBe(true);
+    const pets = await createShop(ctx, { name: 'Корм у дома', category: 'pets', demoToken: true, rows: [
+      { Наименование: 'Влажный корм курица в соусе, 85 г', Цена: '62' },
+      { Наименование: 'Наполнитель древесный, 8 кг', Цена: '450' },
+      { Наименование: 'Сухой корм для кошек, индейка, 2 кг', Цена: '2490' },
+    ] });
+    const g = join(ctx, pets.shop.inviteCode, { telegramId: 779, name: 'Г2' });
+    expect(demoPastPurchase(ctx, g.buyer.id, pets.shop.id)).toBe('Сухой корм для кошек, индейка, 2 кг');
     expect(JSON.stringify(r)).not.toMatch(/mcpToken|v1:/);
     const [filters, coffee] = ['Фильтры, 100 шт', 'Кофе в зёрнах, 1 кг'].map((t) => r.catalog!.products.find((p) => p.title === t)!);
     expect(editProduct(ctx, r.shop.id, coffee.id, { title: 'Кофе свежей обжарки, 1 кг', price: 199000, packSize: { value: 1, unit: 'kg' } })).toMatchObject({ price: 199000, normalizedKey: coffee.normalizedKey });

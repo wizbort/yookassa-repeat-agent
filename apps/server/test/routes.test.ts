@@ -68,7 +68,8 @@ describe('API', () => {
     expect(acted.body.message).toMatch(/Поручение создано/);
     const [m] = (await call('GET', '/api/buyers/me/mandates', undefined, t)).body;
     expect(m).toMatchObject({ status: 'active', paymentMethodId: 'saved', shop: { name: 'Кофейня' }, items: [{ title: 'Кофе в зёрнах, свежая обжарка, 1 кг', price: 189000 }] });
-    expect(m.estimate).toMatchObject({ intervalDays: 14, basedOn: 2 });
+    // DEMO_MODE adds a purchase of this coffee 28 days back on join: three restocks
+    expect(m.estimate).toMatchObject({ intervalDays: 28, basedOn: 3 });
 
     // another buyer cannot touch it
     const other = (await call('POST', `/api/join/${shop.shop.inviteCode}`, { name: 'Чужой', contact: { phone: '+7 999 000-00-00' } })).body.token;
