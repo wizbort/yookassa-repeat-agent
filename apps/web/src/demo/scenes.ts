@@ -84,6 +84,7 @@ export const SCENES: Scene[] = [
     title: 'Одно «да» → списание и чек',
     big: 'Списано 4 770 ₽',
     line: 'без участия покупателя',
+    extra: 'Было 5 шагов и 11 полей → стало 1 касание',
     calls: [
       { tool: 'create_payment', args: '4 770,00 ₽ · payment_method_id', status: 'succeeded', what: 'Повторное списание сохранённым способом' },
       { tool: 'get_receipts', args: 'payment_id', status: 'чек', what: 'Чек 54-ФЗ зарегистрирован' },
@@ -94,7 +95,7 @@ export const SCENES: Scene[] = [
     short: 'Выручка магазина',
     title: 'Магазин видит будущую выручку',
     big: '15 230 ₽',
-    line: 'по поручениям на 30 дней',
+    line: '3 поручения на 30 дней вперёд',
     extra: 'Второй магазин подключён за 27 с',
     calls: [{ tool: 'get_payments', args: 'limit: 1', status: 'ok', what: 'Токен «Родник 19» проверен' }],
     chat: c4,
