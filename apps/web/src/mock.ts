@@ -269,6 +269,12 @@ export function createMockApi(): Api {
     async demoDashboard(shop) {
       return self.getDashboard(shop === 'rodnik' ? 'shop_rodnik' : 'shop_hvost');
     },
+    async getShopMcp(shopId) {
+      return wait({ calls: dashboardFor(shopOr404(shopId), events).mcpCalls ?? [] });
+    },
+    async refundOrder() {
+      return wait({ ok: true }, 300);
+    },
     async tourPay(orderId) {
       const order = { ...asOrder(initialMandates()[0], 'paid'), id: orderId, status: 'delivering' as const };
       return wait({ mode: 'stub' as const, paymentId: PAY_ID(9), status: 'succeeded', order }, 500);

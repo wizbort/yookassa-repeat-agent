@@ -55,6 +55,7 @@ export default function Onboarding() {
       rememberTourShop({ id: res.shop.id, inviteCode: res.shop.inviteCode, name: res.shop.name });
       // Show the jury that the key was really checked through MCP before moving on.
       const check = (res as { check?: { payments: number; more?: boolean } | null }).check;
+      if (check) sessionStorage.setItem('regulyar.tour.check', JSON.stringify(check)); // the tour shows it as the get_payments call
       const found = check
         ? `, найдено ${check.more ? `${check.payments}+` : check.payments} ${plural(check.payments, 'платёж', 'платежа', 'платежей')}`
         : '';

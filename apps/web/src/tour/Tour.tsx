@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { typo } from '../format';
+import { api, type McpCall } from '../api';
+import { rub, typo } from '../format';
 import { Icon, Menu, navigate } from '../ui';
 import './tour.css';
 
@@ -24,6 +25,10 @@ interface Step {
   /** What «Далее» does on the real page before advancing. */
   run?: (c: Ctx) => Promise<void>;
   final?: boolean;
+  /** After `before`: true = this step has nothing to show (e.g. the refund failed) — go on silently. */
+  skip?: () => boolean;
+  /** A real MCP result this step shows that is not in the shop's call log (the key check). */
+  mcpNote?: () => string | null;
   /** What «Далее» will click next: if it is below the spotlight, the card goes above so it never covers it. */
   next?: string;
 }
@@ -148,6 +153,10 @@ const STEPS: Step[] = [
   },
   {
     target: '[data-tour=checked-line]',
+    mcpNote: () => {
+      const c = JSON.parse(sessionStorage.getItem('regulyar.tour.check') ?? 'null') as { payments: number; more?: boolean } | null;
+      return c ? `get_payments · ok · найдено ${c.payments}${c.more ? '+' : ''}` : null;
+    },
     next: '[data-tour=sample]',
     title: 'Ключ проверен через MCP',
     text: 'Регуляр вызвал get_payments — ЮKassa ответила. Это настоящий вызов MCP ЮKassa.',
@@ -264,7 +273,24 @@ const STEPS: Step[] = [
     title: 'Вызовы MCP ЮKassa',
     text: 'Каждая оплата, списание и проверка — настоящий вызов MCP ЮKassa. Отметка «реально» — по тестовому магазину ЮKassa.',
   },
-  { title: 'Готово. Теперь попробуйте сами', text: 'Подключите свой магазин или откройте бота покупателем в Telegram.', final: true },
+  {
+    title: 'Возврат одной кнопкой',
+    text: 'Магазин вернул 100 ₽ по оплаченному заказу: create_refund через MCP ЮKassa, чек возврата ушёл покупателю.',
+    before: async () => {
+      refundSkipped = false;
+      const id = sessionStorage.getItem('regulyar.tour.order');
+      if (!id) return void (refundSkipped = true);
+      if (sessionStorage.getItem('regulyar.tour.refunded') === id) return;
+      try {
+        await api.refundOrder(id, 10000);
+        sessionStorage.setItem('regulyar.tour.refunded', id);
+      } catch {
+        refundSkipped = true;
+      }
+    },
+    skip: () => refundSkipped,
+  },
+  { title: 'Все 9 инструментов MCP ЮKassa', text: 'Подсвечены те, что вызвал этот прогон. Подключите свой магазин или откройте бота покупателем в Telegram.', final: true },
 ];
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -290,6 +316,68 @@ function settled(el: Element) {
     };
     requestAnimationFrame(f);
   });
+}
+
+let refundSkipped = false;
+
+// ---------- MCP calls made by the step: what the card shows as chips ----------
+const callKey = (c: McpCall) => `${c.at}|${c.tool}|${c.status}|${c.args}|${c.amount}`;
+/** Key of the newest MCP call of the shop right now; null = cannot read (no admin key): no chips. */
+async function mcpTop(shopId: string): Promise<string[] | null> {
+  try {
+    return (await api.getShopMcp(shopId)).calls.map(callKey);
+  } catch {
+    return null;
+  }
+}
+/** Calls newer than `prev` (both newest first): the smallest k where calls[k..] lines up with prev. Survives identical keys. */
+export function newCalls(calls: McpCall[], prev: string[]) {
+  if (!prev.length) return calls;
+  const keys = calls.map(callKey);
+  for (let k = 0; k < keys.length; k++) {
+    const n = Math.min(keys.length - k, prev.length);
+    let ok = true;
+    for (let j = 0; j < n && ok; j++) ok = keys[k + j] === prev[j];
+    if (ok) return calls.slice(0, k);
+  }
+  return calls;
+}
+
+const TOOLS: { tool: string; where: string }[] = [
+  { tool: 'get_payments', where: 'проверка ключа' },
+  { tool: 'create_payment', where: 'оплата и списания' },
+  { tool: 'get_payment', where: 'статус оплаты' },
+  { tool: 'get_receipts', where: 'чеки 54-ФЗ' },
+  { tool: 'create_refund', where: 'возврат' },
+  { tool: 'get_refunds', where: 'возвраты заказа' },
+  { tool: 'get_refund', where: 'статус возврата' },
+  { tool: 'create_invoice', where: 'сверх бюджета: ссылка на оплату' },
+  { tool: 'get_invoice', where: 'сверх бюджета: ссылка на оплату' },
+];
+
+/** Finale: the 9 tools; those called by this run are violet with ✓ and a count. */
+function McpGrid({ shopId }: { shopId: string | undefined }) {
+  const [calls, setCalls] = useState<McpCall[] | null>(null);
+  useEffect(() => {
+    if (!shopId) return;
+    api.getShopMcp(shopId).then((r) => setCalls(r.calls), () => setCalls([]));
+  }, [shopId]);
+  // The key check (get_payments) runs before the shop exists, so it is not in the shop's log.
+  const checked = sessionStorage.getItem('regulyar.tour.check') ? 1 : 0;
+  const count = (t: string) => (calls?.filter((c) => c.tool === t).length ?? 0) || (t === 'get_payments' ? checked : 0);
+  return (
+    <ul className="tour-tools" aria-label="Инструменты MCP ЮKassa">
+      {TOOLS.map(({ tool, where }) => {
+        const n = count(tool);
+        return (
+          <li key={tool} className={n ? 'on' : ''}>
+            <code>{tool}</code>
+            <small>{n ? `✓ ×${n}` : where}</small>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 // ---------- popover placement ----------
@@ -347,6 +435,9 @@ export function Tour({ hideButton = false }: { hideButton?: boolean }) {
   const [shown, setShown] = useState(false);
   /** The step the card is showing: switches to the new step only once the old card has faded out. */
   const [vi, setVi] = useState(st.i);
+  /** MCP calls the last «Далее» caused, shown on the card of the step it led to. */
+  const [mcpBase, setMcpBase] = useState<{ forStep: number; shopId: string; top: string[] } | null>(null);
+  const [chips, setChips] = useState<McpCall[]>([]);
   const popRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const ringRef = useRef<HTMLDivElement>(null);
@@ -379,6 +470,13 @@ export function Tour({ hideButton = false }: { hideButton?: boolean }) {
       const faded = fadeOut();
       try {
         await step.before?.(ctx());
+        if (step.skip?.()) {
+          if (live()) {
+            entered.current = -1;
+            writeState({ i: me + 1, active: true });
+          }
+          return;
+        }
         const path = step.path?.(ctx());
         if (step.path && !path) throw new Error('Не нашли демо-магазин этого тура — начните тур заново');
         if (path && location.pathname !== decodeURIComponent(path)) navigate(path);
@@ -421,6 +519,26 @@ export function Tour({ hideButton = false }: { hideButton?: boolean }) {
       setShown(true);
     })();
   }, [st, step]);
+
+  useEffect(() => {
+    setChips([]);
+    if (!mcpBase || vi !== mcpBase.forStep) return;
+    let stop = false;
+    const poll = async () => {
+      try {
+        const { calls } = await api.getShopMcp(mcpBase.shopId);
+        if (!stop) setChips(newCalls(calls, mcpBase.top).reverse());
+      } catch {
+        /* no chips */
+      }
+    };
+    poll();
+    const id = setInterval(poll, 1500); // receipts and refund statuses arrive a moment later
+    return () => {
+      stop = true;
+      clearInterval(id);
+    };
+  }, [mcpBase, vi]);
 
   // Ring and card glued to the anchor in the same frame: transforms only, no transitions on position.
   useLayoutEffect(() => {
@@ -484,7 +602,12 @@ export function Tour({ hideButton = false }: { hideButton?: boolean }) {
     setSlow(false);
     const slowTimer = setTimeout(() => setSlow(true), 8000);
     try {
+      const before = ctx().shop?.id;
+      const top = before ? await mcpTop(before) : [];
       if (step.run) await step.run(ctx());
+      // A shop created by this run (step 2): every call it has is from this run.
+      const shopId = ctx().shop?.id;
+      setMcpBase(shopId && top !== null ? { forStep: st.i + 1, shopId, top: before === shopId ? top : [] } : null);
       go(st.i + 1);
     } catch (e) {
       setErr((e as Error).message);
@@ -513,6 +636,22 @@ export function Tour({ hideButton = false }: { hideButton?: boolean }) {
         </button>
         <h2>{waiting ? (vs.pending ? 'ИИ разбирает прайс…' : 'Ждём страницу…') : typo(vs.title)}</h2>
         <p>{waiting ? (vs.pending ? typo('Несколько секунд — как только витрина будет готова, покажем результат.') : '') : typo(vs.text)}</p>
+        {vs.mcpNote?.() && !(chips.length > 0 && mcpBase?.forStep === vi) && (
+          <ul className="tour-mcp">
+            <li>MCP ЮKassa · {vs.mcpNote()}</li>
+          </ul>
+        )}
+        {chips.length > 0 && mcpBase?.forStep === vi && (
+          <ul className="tour-mcp" aria-label="Вызовы MCP ЮKassa на этом шаге">
+            {chips.map((c, n) => (
+              <li key={n}>
+                MCP ЮKassa · <code>{c.tool}</code> · {c.status}
+                {c.amount !== null ? ` · ${rub(c.amount)}` : ''}
+              </li>
+            ))}
+          </ul>
+        )}
+        {vs.final && <McpGrid shopId={ctx().shop?.id} />}
         {err && <p className="tour-err">{err}</p>}
         {(err || slow) && !vs.final && (
           <button className="linkbtn" onClick={() => go(st.i + 1)}>

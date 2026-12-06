@@ -247,6 +247,10 @@ export interface Api {
   demoSimulate(input: DemoSimulateInput): Promise<DemoTimeline>;
   /** DEMO_MODE tour: pay the buyer's pending storefront order with the seed's saved test card (real create_payment, or 'stub'). */
   tourPay(orderId: Id): Promise<{ mode: 'real' | 'stub'; paymentId: string; status: string; order: Order }>;
+  /** Latest YooKassa MCP calls of a shop, newest first (admin). */
+  getShopMcp(shopId: Id): Promise<{ calls: McpCall[] }>;
+  /** Partial refund of a paid order (buyer): POST /api/orders/:id/action {action:'refund', amount}. */
+  refundOrder(orderId: Id, amount: Kopecks): Promise<unknown>;
   /** Seeded demo shop dashboard, masked, no auth (for the jury). */
   demoDashboard(shop?: 'hvost' | 'rodnik'): Promise<Dashboard>;
   demoBuyers(): Promise<DemoBuyer[]>;
@@ -356,6 +360,8 @@ export const httpApi: Api = {
   demoDashboard: (shop) => req('GET', `/api/demo/dashboard${shop ? `?shop=${shop}` : ''}`),
   demoBuyers: () => req('GET', '/api/demo/buyers'),
   tourPay: (orderId) => req('POST', '/api/demo/tour/pay', { orderId }, buyerHeaders()),
+  getShopMcp: (shopId) => req('GET', `/api/shops/${e(shopId)}/mcp`, undefined, adminHeaders(shopId)),
+  refundOrder: (orderId, amount) => req('POST', `/api/orders/${e(orderId)}/action`, { action: 'refund', amount }, buyerHeaders()),
   getInbox: () => req('GET', '/api/buyers/me/inbox', undefined, buyerHeaders()),
   pressButton: (data) => req('POST', '/api/actions', { data }, buyerHeaders()),
   reply: (text) => req('POST', '/api/buyers/me/reply', { text }, buyerHeaders()),

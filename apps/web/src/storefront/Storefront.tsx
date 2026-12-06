@@ -600,6 +600,7 @@ function Cart(props: {
       if (tourActive()) {
         // Tour: the order exists; pay it with the demo's saved test card (real create_payment) — no card typing.
         await api.tourPay(res.orderId);
+        sessionStorage.setItem("regulyar.tour.order", res.orderId); // the tour refunds 100 ₽ of it later
         onPaid(res.orderId);
         return;
       }
