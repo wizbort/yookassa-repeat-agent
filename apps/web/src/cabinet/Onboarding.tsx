@@ -4,7 +4,7 @@ import { api, auth, isMock, type CatalogResult, type Product, type RawRow, type 
 import { pack, plural, rub, typo } from '../format';
 import { Icon, Link, Logo, Tag, toast } from '../ui';
 import { SAMPLE_ROWS, SAMPLE_WATER, parsePriceList } from './priceList';
-import { rememberTourShop } from '../tour/Tour';
+import { rememberTourShop, tourActive } from '../tour/Tour';
 import './cabinet.css';
 
 const CATEGORIES: [ShopCategory, string][] = [
@@ -379,22 +379,22 @@ function receiptLabel(p: Product): string {
   return parts.length ? `чек: ${parts.join(', ')}` : 'данные для чека';
 }
 
-/** The server does not stream, so progress is paced on the usual 20–30 s and the rows tick by. */
+/** The server does not stream, so progress is paced: 20–30 s live, ~5 s in the tour (pre-recorded result). */
 function AiProgress({ rows }: { rows: RawRow[] }) {
   const [t, setT] = useState(0);
+  const [tour] = useState(tourActive);
   useEffect(() => {
     const t0 = performance.now();
     const id = setInterval(() => setT((performance.now() - t0) / 1000), 200);
     return () => clearInterval(id);
   }, []);
-  const pct = Math.min(95, Math.round(100 * (1 - Math.exp(-t / 12))));
+  const pct = Math.min(95, Math.round(100 * (1 - Math.exp(-t / (tour ? 1.7 : 12)))));
   const titles = rows.map((r) => String(Object.values(r).find((v) => typeof v === 'string' && v.trim()) ?? '').trim()).filter(Boolean);
   const current = titles.length ? titles[Math.min(titles.length - 1, Math.floor((pct / 95) * titles.length))] : '';
   return (
     <div className="ai-progress" data-tour="ai-progress" role="status" aria-live="polite">
       <p>
-        <b>{typo(`ИИ разбирает ${rows.length} ${rows.length % 10 === 1 && rows.length % 100 !== 11 ? 'строку' : rows.length % 10 >= 2 && rows.length % 10 <= 4 && (rows.length % 100 < 12 || rows.length % 100 > 14) ? 'строки' : 'строк'} прайса…`)}</b>{' '}
-        <span className="muted">обычно 20–30 секунд</span>
+        <b>{typo(`ИИ разбирает ${rows.length} ${rows.length % 10 === 1 && rows.length % 100 !== 11 ? 'строку' : rows.length % 10 >= 2 && rows.length % 10 <= 4 && (rows.length % 100 < 12 || rows.length % 100 > 14) ? 'строки' : 'строк'} прайса…`)}</b>{!tour && <>{' '}<span className="muted">обычно 20–30 секунд</span></>}
       </p>
       <div className="meter" aria-hidden>
         <i style={{ width: `${pct}%` }} />

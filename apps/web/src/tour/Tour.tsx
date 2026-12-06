@@ -67,7 +67,7 @@ const ctx = (): Ctx => {
 
 // ---------- helpers that act like a person ----------
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(sel: string, ms = 20000): Promise<HTMLElement> {
+async function waitFor(sel: string, ms = 15000): Promise<HTMLElement> {
   const t0 = Date.now();
   for (;;) {
     const el = document.querySelector<HTMLElement>(sel);
@@ -76,7 +76,7 @@ async function waitFor(sel: string, ms = 20000): Promise<HTMLElement> {
     await sleep(200);
   }
 }
-async function waitText(scope: string, re: RegExp, ms = 45000) {
+async function waitText(scope: string, re: RegExp, ms = 20000) {
   const t0 = Date.now();
   while (!re.test(document.querySelector(scope)?.textContent ?? '')) {
     if (Date.now() - t0 > ms) throw new Error('Ответ сервера задерживается — подождите и нажмите «Далее» ещё раз');
@@ -89,7 +89,7 @@ async function click(sel: string) {
   await sleep(250);
   el.click();
 }
-async function clickText(scope: string, re: RegExp, ms = 45000) {
+async function clickText(scope: string, re: RegExp, ms = 20000) {
   const t0 = Date.now();
   for (;;) {
     const btn = [...document.querySelectorAll<HTMLButtonElement>(`${scope} button`)].find((b) => re.test(b.textContent ?? '') && !b.disabled);
@@ -139,7 +139,7 @@ const STEPS: Step[] = [
     text: 'Магазин берёт MCP-токен в личном кабинете ЮKassa. Для демо подключим тестовый магазин — у каждого свой.',
     run: async () => {
       if (!has('[data-tour=checked-line]')) await click('[data-tour=demo-shop]');
-      await waitFor('[data-tour=checked-line]', 60000);
+      await waitFor('[data-tour=checked-line]', 20000);
     },
   },
   {
@@ -215,7 +215,7 @@ const STEPS: Step[] = [
       await click('[data-tour=product-hit] .add');
       await click('[data-tour=cart-open]');
       await click('[data-tour=pay]');
-      await waitFor('[data-tour=paid-banner]', 60000);
+      await waitFor('[data-tour=paid-banner]', 20000);
     },
   },
   {
@@ -290,7 +290,7 @@ export function Tour() {
         const path = step.path?.(ctx());
         if (step.path && !path) throw new Error('Не нашли демо-магазин этого тура — начните тур заново');
         if (path && location.pathname !== decodeURIComponent(path)) navigate(path);
-        if (step.target) (await waitFor(step.target, step.pending ? 120000 : 10000)).scrollIntoView({ block: 'center', behavior: 'smooth' });
+        if (step.target) (await waitFor(step.target, step.pending ? 20000 : 10000)).scrollIntoView({ block: 'center', behavior: 'smooth' });
         setReady(true);
       } catch (e) {
         setErr((e as Error).message);
@@ -377,7 +377,7 @@ export function Tour() {
           </button>
         </div>
         <h2>{waiting ? (step.pending ? 'ИИ разбирает прайс…' : 'Ждём страницу…') : typo(step.title)}</h2>
-        <p>{waiting ? (step.pending ? typo('Обычно 20–30 секунд. Как только витрина будет готова, покажем результат.') : '') : typo(step.text)}</p>
+        <p>{waiting ? (step.pending ? typo('Несколько секунд — как только витрина будет готова, покажем результат.') : '') : typo(step.text)}</p>
         {err && <p className="tour-err">{err}</p>}
         {(err || slow) && !step.final && (
           <button className="linkbtn" onClick={() => go(st.i + 1)}>
