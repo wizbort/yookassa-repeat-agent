@@ -238,7 +238,7 @@ function EditableCatalog({ shopId, initial }: { shopId: string; initial: Product
               {p.packSize && <Tag kind="violet">фасовка {pack(p.packSize)}</Tag>}
               <Tag>{p.category}</Tag>
               <Tag kind="ok" icon="receipt">
-                данные для чека
+                {receiptLabel(p)}
               </Tag>
             </div>
           </div>
@@ -336,4 +336,13 @@ function Share({ shop, adminToken }: { shop: ShopPublic; adminToken: string }) {
       )}
     </div>
   );
+}
+
+const SUBJECT: Record<string, string> = { commodity: 'товар', service: 'услуга', excise: 'подакцизный товар' };
+const VAT: Record<number, string> = { 1: 'без НДС', 2: 'НДС 0%', 3: 'НДС 10%', 4: 'НДС 20%', 5: 'НДС 10/110', 6: 'НДС 20/120', 7: 'НДС 5%', 8: 'НДС 7%' };
+/** Receipt fields the AI filled (server: paymentSubject, vatCode); a generic label when absent. */
+function receiptLabel(p: Product): string {
+  const r = p as Product & { paymentSubject?: string; vatCode?: number };
+  const parts = [r.paymentSubject && (SUBJECT[r.paymentSubject] ?? r.paymentSubject), r.vatCode !== undefined && VAT[r.vatCode]].filter(Boolean);
+  return parts.length ? `чек: ${parts.join(', ')}` : 'данные для чека';
 }
