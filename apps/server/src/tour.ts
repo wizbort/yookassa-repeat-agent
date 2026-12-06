@@ -2,12 +2,12 @@
 // pays a visitor's first storefront order with a REAL create_payment by a test payment method that
 // the seed saved in the YooKassa test shop. Falls back to a simulated payment, never fails the tour.
 import { randomUUID } from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { buyerFrom, requireShopAdmin } from './auth.ts';
 import { logEvent, nowIso, shopToken, yk, type Ctx } from './ctx.ts';
 import { logPayment, many, orderById, shopById, type OrderRow } from './db/repo.ts';
 import { HttpError } from './errors.ts';
-import { receiptFor, settlePaid } from './orders.ts';
+import { checkout, receiptFor, settlePaid } from './orders.ts';
 
 const MAX_AMOUNT = 1_000_000; // 10 000 ₽
 const PER_MINUTE = 10;
@@ -77,7 +77,9 @@ export function shopMcpCalls(ctx: Ctx, shopId: string, limit = 20) {
 }
 
 export function registerTourRoutes(app: FastifyInstance, ctx: Ctx) {
-  app.post<{ Body: { orderId?: string } }>('/api/demo/tour/pay', async (req, reply) => {
+  // Two shapes: {orderId} pays an existing storefront order; {shopId, items} (the web tour) checks out
+  // through the normal storefront path first. Same /api/demo/tour/pay and /api/demo/tour-pay.
+  const handler = async (req: FastifyRequest<{ Body: { orderId?: string; shopId?: string; items?: unknown } }>, reply: FastifyReply) => {
     if (!ctx.config.demoMode) throw new HttpError(403, 'Только в DEMO_MODE=1');
     try {
       rateLimit(req.ip);
@@ -86,7 +88,13 @@ export function registerTourRoutes(app: FastifyInstance, ctx: Ctx) {
       throw e;
     }
     const buyer = buyerFrom(ctx, req)!;
-    const o = orderById(ctx.db, String(req.body?.orderId ?? ''));
+    let orderId = req.body?.orderId ? String(req.body.orderId) : '';
+    if (!orderId && req.body?.shopId) {
+      const shop = shopById(ctx.db, String(req.body.shopId));
+      if (!shop?.isDemo) throw new HttpError(403, 'Только для тестовых магазинов');
+      orderId = (await checkout(ctx, buyer, { shopId: shop.id, items: req.body.items })).orderId;
+    }
+    const o = orderById(ctx.db, orderId);
     if (!o || o.buyerId !== buyer.id) throw new HttpError(404, 'Заказ не найден');
     const shop = shopById(ctx.db, o.shopId)!;
     if (!shop.isDemo) throw new HttpError(403, 'Только для тестовых магазинов');
@@ -94,8 +102,10 @@ export function registerTourRoutes(app: FastifyInstance, ctx: Ctx) {
     if (o.mandateId || o.status !== 'invoiced') throw new HttpError(409, 'Заказ уже оплачен или не ждёт оплаты');
     if (o.total > MAX_AMOUNT) throw new HttpError(400, 'В демо-туре — заказы до 10 000 ₽');
     const r = await tourPay(ctx, o);
-    return { ...r, order: orderById(ctx.db, o.id) };
-  });
+    return { ...r, orderId: o.id, order: orderById(ctx.db, o.id) };
+  };
+  app.post('/api/demo/tour/pay', handler);
+  app.post('/api/demo/tour-pay', handler);
 
   app.get<{ Params: { id: string } }>('/api/shops/:id/mcp', async (req) => ({ calls: shopMcpCalls(ctx, requireShopAdmin(ctx, req, req.params.id).id) }));
 }

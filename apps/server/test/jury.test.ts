@@ -110,9 +110,14 @@ describe('DEMO_MODE jury path in the bot', () => {
     const paid = (await app.inject({ method: 'POST', url: '/api/demo/tour/pay', headers: auth, payload: { orderId: order.orderId } })).json();
     expect(paid).toMatchObject({ mode: 'stub', status: 'succeeded', order: { status: 'delivering' } });
     expect((await app.inject({ method: 'POST', url: '/api/demo/tour/pay', headers: auth, payload: { orderId: order.orderId } })).statusCode).toBe(409);
+    // the web tour's shape: checkout + pay in one call
+    const second = (await app.inject({ method: 'POST', url: '/api/demo/tour-pay', headers: auth, payload: { shopId: shop.shop.id, items: [{ productId: coffee.id, qty: 1 }] } })).json();
+    expect(second).toMatchObject({ mode: 'stub', status: 'succeeded', order: { status: 'delivering' } });
+    expect(second.orderId).not.toBe(order.orderId);
 
     const inbox = (await app.inject({ method: 'GET', url: '/api/buyers/me/inbox', headers: auth })).json();
-    await app.inject({ method: 'POST', url: '/api/actions', headers: auth, payload: { data: inbox[0].buttons[0][0].data } }); // Создать поручение
+    const offer = inbox.find((m: any) => m.buttons?.[0]?.[0]?.text === 'Создать поручение');
+    await app.inject({ method: 'POST', url: '/api/actions', headers: auth, payload: { data: offer.buttons[0][0].data } });
     const m = (await app.inject({ method: 'GET', url: '/api/buyers/me/mandates', headers: auth })).json()[0];
     await app.inject({ method: 'POST', url: '/api/actions', headers: auth, payload: { data: `m:${m.id}:remind_now` } });
     const m2 = (await app.inject({ method: 'GET', url: '/api/buyers/me/mandates', headers: auth })).json()[0];
