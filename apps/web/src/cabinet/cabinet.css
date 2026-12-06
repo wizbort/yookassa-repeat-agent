@@ -119,3 +119,4 @@
 .import-notes { margin-top: 12px; font-size: 15px; }
 .import-notes .warn-list { margin-top: 8px; font-size: 15px; }
 .edit-list > li.flag { background: var(--warn-soft); border-radius: 10px; padding-left: 8px; padding-right: 8px; }
+.edit-source { padding-left: 10px; font-size: 14px; color: var(--text-2); font-family: var(--mono); }

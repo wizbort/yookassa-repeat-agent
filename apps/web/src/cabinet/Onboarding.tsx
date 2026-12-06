@@ -248,6 +248,9 @@ function EditableCatalog({ shopId, initial, flagged }: { shopId: string; initial
               aria-label="Название"
               onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== p.title && save(p, { title: e.target.value.trim() })}
             />
+            {(p as Product & { sourceTitle?: string | null }).sourceTitle && (
+              <span className="edit-source">было: {(p as Product & { sourceTitle?: string | null }).sourceTitle}</span>
+            )}
             <div className="edit-tags">
               {p.packSize && <Tag kind="violet">фасовка {pack(p.packSize)}</Tag>}
               <Tag>{p.category}</Tag>

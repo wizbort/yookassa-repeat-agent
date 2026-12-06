@@ -39,7 +39,8 @@ export function initTelegram() {
  * Browser → new tab, because live YooKassa payments have no return_url back to us.
  * Returns true when our page stays open (the buyer should come back to it).
  */
-export function openExternal(url: string): boolean {
+export function openExternal(href: string): boolean {
+  const url = new URL(href, location.href).href; // the bot's inbox buttons may carry relative links like /s/hvost
   if (url.startsWith(location.origin)) {
     location.assign(url);
     return false;
