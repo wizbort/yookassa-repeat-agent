@@ -158,7 +158,7 @@ export function Skeleton({ h = 16, w = '100%', r = 8 }: { h?: number; w?: number
 }
 
 /** «Ещё» menu: a small popover with menu semantics (Esc, outside click, ↑/↓). */
-export function Menu({ label, items }: { label: string; items: { label: string; onSelect: () => void; danger?: boolean; disabled?: boolean }[] }) {
+export function Menu({ label, items, btnClass = 'menu-btn' }: { label: React.ReactNode; items: { label: string; onSelect: () => void; danger?: boolean; disabled?: boolean }[]; btnClass?: string }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -181,7 +181,7 @@ export function Menu({ label, items }: { label: string; items: { label: string; 
   };
   return (
     <div className="menu" ref={root} onKeyDown={onKey}>
-      <button className="menu-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button className={btnClass} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
         {label}
       </button>
       {open && (

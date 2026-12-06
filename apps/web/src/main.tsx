@@ -7,14 +7,27 @@ import { Tour } from './tour/Tour';
 import '@fontsource-variable/manrope';
 import './styles.css';
 
-const Storefront = lazy(() => import('./storefront/Storefront'));
-const Cabinet = lazy(() => import('./cabinet/Cabinet'));
-const Onboarding = lazy(() => import('./cabinet/Onboarding'));
-const Demo = lazy(() => import('./tour/StartCard'));
-const Story = lazy(() => import('./demo/Story'));
-const Replay = lazy(() => import('./demo/Stage'));
-const DemoLive = lazy(() => import('./demo/Demo'));
-const Home = lazy(() => import('./Home'));
+/**
+ * A tab opened before a redeploy asks for old chunk names; the server answers them with index.html,
+ * the import fails and React renders nothing. Reload once (new index.html, new chunk names).
+ */
+const chunk = <T,>(load: () => Promise<T>) => () =>
+  load().catch((e) => {
+    const last = Number(sessionStorage.getItem('regulyar.chunkReload') ?? 0);
+    if (Date.now() - last < 10000) throw e;
+    sessionStorage.setItem('regulyar.chunkReload', String(Date.now()));
+    location.reload();
+    return new Promise<T>(() => {});
+  });
+
+const Storefront = lazy(chunk(() => import('./storefront/Storefront')));
+const Cabinet = lazy(chunk(() => import('./cabinet/Cabinet')));
+const Onboarding = lazy(chunk(() => import('./cabinet/Onboarding')));
+const Demo = lazy(chunk(() => import('./tour/StartCard')));
+const Story = lazy(chunk(() => import('./demo/Story')));
+const Replay = lazy(chunk(() => import('./demo/Stage')));
+const DemoLive = lazy(chunk(() => import('./demo/Demo')));
+const Home = lazy(chunk(() => import('./Home')));
 
 function usePath() {
   const [path, setPath] = useState(location.pathname);
@@ -45,7 +58,8 @@ function App() {
     <>
       <Suspense fallback={<div className="loading" aria-busy="true" />}>{page}</Suspense>
       <Toaster />
-      <Tour />
+      {/* Inside the Telegram Mini App there is no tour at all. */}
+      {!tg && <Tour hideButton={page.type === Demo} />}
     </>
   );
 }

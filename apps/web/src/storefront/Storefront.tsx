@@ -43,13 +43,22 @@ export default function Storefront({ inviteCode }: { inviteCode: string }) {
   const [buyer, setBuyer] = useState<Buyer | null>(() =>
     auth.hasBuyer() ? savedBuyer() : null,
   );
-  const needsJoin = !auth.hasBuyer() || (!buyer && !auth.buyerToken());
+  // Mini App: the bot already asked name and contact — if this buyer is in the shop, go straight to the storefront.
+  const [tgJoined, setTgJoined] = useState<boolean | null>(() => (tg?.initData && !buyer ? null : false));
+  useEffect(() => {
+    if (tgJoined !== null) return;
+    api
+      .getBuyerShops()
+      .then((list) => setTgJoined(list.some((s) => s.inviteCode === inviteCode || s.id === shop.data?.id)))
+      .catch(() => setTgJoined(false));
+  }, [tgJoined, inviteCode, shop.data?.id]);
+  const needsJoin = !auth.hasBuyer() || (!buyer && !auth.buyerToken() && !tgJoined);
 
   const body = shop.error ? (
     <div className="app-pad">
       <ErrorBox error={shop.error} onRetry={shop.reload} />
     </div>
-  ) : !shop.data ? (
+  ) : !shop.data || tgJoined === null ? (
     <ListSkeleton head />
   ) : needsJoin ? (
     <Join shop={shop.data} inviteCode={inviteCode} onJoined={setBuyer} />

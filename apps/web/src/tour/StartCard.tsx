@@ -37,7 +37,7 @@ export default function StartCard() {
             Осмотреться самостоятельно
           </Link>
         </div>
-        <p className="start-meta">{typo('≈3 минуты · без регистрации · у каждого свой демо-магазин')}</p>
+        <p className="start-meta">{typo('≈3 минуты')}</p>
       </main>
     </div>
   );

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { typo } from '../format';
-import { Icon, navigate } from '../ui';
+import { Icon, Menu, navigate } from '../ui';
 import './tour.css';
 
 // Demo tour on the REAL interface: spotlights an element, and on «Далее» types and clicks it
@@ -260,7 +260,8 @@ const STEPS: Step[] = [
 ];
 
 // ---------- UI ----------
-export function Tour() {
+/** hideButton: the start card has its own «Начать тур». */
+export function Tour({ hideButton = false }: { hideButton?: boolean }) {
   const [st, setSt] = useState(readState);
   const [rect, setRect] = useState<DOMRect | null>(null);
   const [busy, setBusy] = useState(false);
@@ -323,7 +324,7 @@ export function Tour() {
     return () => document.body.classList.remove('tour-on');
   }, [st.active]);
 
-  if (!st.active) return <TourButton i={st.i} />;
+  if (!st.active) return hideButton ? null : <TourButton i={st.i} />;
   if (!step) return null;
 
   const go = (i: number) => {
@@ -425,10 +426,23 @@ export function Tour() {
 
 function TourButton({ i }: { i: number }) {
   const paused = i > 0 && i < STEPS.length - 1;
+  if (!paused)
+    return (
+      <button className="tour-fab" onClick={() => startTour()}>
+        <Icon name="play" size={16} />
+        Тур по демо
+      </button>
+    );
   return (
-    <button className="tour-fab" onClick={() => writeState({ i: paused ? i : 0, active: true })}>
-      <Icon name="play" size={16} />
-      {paused ? `Продолжить тур · ${i + 1}/${STEPS.length}` : 'Тур по демо'}
-    </button>
+    <div className="tour-fab-menu">
+      <Menu
+        btnClass="tour-fab"
+        label={<><Icon name="play" size={16} />Продолжить тур · {i + 1}/{STEPS.length}</>}
+        items={[
+          { label: `Продолжить · ${i + 1}/${STEPS.length}`, onSelect: () => writeState({ i, active: true }) },
+          { label: 'Начать заново', onSelect: () => { startTour(); navigate('/shop/new'); } },
+        ]}
+      />
+    </div>
   );
 }

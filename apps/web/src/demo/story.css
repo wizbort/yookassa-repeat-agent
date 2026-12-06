@@ -93,3 +93,8 @@
 .mini-chat .tg-msg { position: relative; padding: 10px 14px; border-radius: 18px; background: var(--bubble-in); border-bottom-left-radius: 4px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
 .mini-chat .tg-msg::before { content: ''; position: absolute; bottom: 0; left: -6px; width: 10px; height: 14px; background: radial-gradient(circle at 0 0, transparent 9px, var(--bubble-in) 9.5px); }
 .mini-chat .tg-msg time { float: right; margin: 8px 0 -4px 12px; font-size: 14px; color: var(--text-2); }
+
+/* One stage for all five screens: same width, same box, centered — no screen drifts left or right. */
+.story-screen > .split, .story-screen > .center-col { width: 100%; max-width: 1100px; min-height: min(560px, 100%); margin: 0 auto; }
+.story-screen > .center-col { justify-content: center; }
+.split > * { justify-self: center; }

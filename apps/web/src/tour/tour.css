@@ -46,3 +46,7 @@
   body.tour-on #root { padding-left: 400px; transition: padding-left 0.25s var(--ease); }
   body.tour-on .tour-pop { width: 352px; }
 }
+
+.tour-fab-menu { position: fixed; right: 20px; bottom: 20px; z-index: 80; }
+.tour-fab-menu .tour-fab { position: static; }
+@media (max-width: 760px) { .tour-fab-menu { bottom: 80px; right: 12px; } }
