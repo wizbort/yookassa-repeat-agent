@@ -24,6 +24,8 @@ interface Step {
   /** What «Далее» does on the real page before advancing. */
   run?: (c: Ctx) => Promise<void>;
   final?: boolean;
+  /** What «Далее» will click next: if it is below the spotlight, the card goes above so it never covers it. */
+  next?: string;
 }
 
 export const tourActive = () => readState().active;
@@ -123,6 +125,7 @@ const STEPS: Step[] = [
   {
     path: () => '/shop/new',
     target: '[data-tour=shop-name]',
+    next: '[data-tour=cat-pets]',
     title: 'Магазин подключается сам',
     text: 'Без разработки: название, ключ ЮKassa и прайс. Тур заполнит сам.',
     run: async () => {
@@ -135,6 +138,7 @@ const STEPS: Step[] = [
   },
   {
     target: '[data-tour=token-hint]',
+    next: '[data-tour=demo-shop]',
     title: 'Ключ ЮKassa',
     text: 'Магазин берёт MCP-токен в личном кабинете ЮKassa. Для демо подключим тестовый магазин — у каждого свой.',
     run: async () => {
@@ -144,6 +148,7 @@ const STEPS: Step[] = [
   },
   {
     target: '[data-tour=checked-line]',
+    next: '[data-tour=sample]',
     title: 'Ключ проверен через MCP',
     text: 'Регуляр вызвал get_payments — ЮKassa ответила. Это настоящий вызов MCP ЮKassa.',
     run: async () => {
@@ -158,6 +163,7 @@ const STEPS: Step[] = [
   },
   {
     target: '[data-tour=edit-price]',
+    next: '[data-tour=done-storefront]',
     title: 'Витрину можно поправить руками',
     text: 'Название, цена, наличие — прямо здесь. Тур изменит цену и откроет ссылку для покупателей.',
     run: async () => {
@@ -183,6 +189,7 @@ const STEPS: Step[] = [
       if (c.shop && sessionStorage.getItem(BUYER_FLAG) !== c.shop.id) resetBuyer();
     },
     target: '[data-tour=join-name], [data-tour=tab-inbox]',
+    next: '[data-tour=join-submit]',
     title: 'Теперь — покупатель',
     text: 'Покупатель открывает ссылку: в Telegram это бот, без Telegram — эта страница.',
     run: async (c) => {
@@ -208,6 +215,7 @@ const STEPS: Step[] = [
   },
   {
     target: '[data-tour=product-hit]',
+    next: '[data-tour=cart-open]',
     title: 'Покупка',
     text: 'Тур добавит товар и оплатит сохранённой тестовой картой — настоящий create_payment в ЮKassa.',
     run: async () => {
@@ -259,6 +267,48 @@ const STEPS: Step[] = [
   { title: 'Готово. Теперь попробуйте сами', text: 'Подключите свой магазин или откройте бота покупателем в Telegram.', final: true },
 ];
 
+// ---------- popover placement ----------
+type Box = { top: number; left: number; width: number; height: number };
+type Side = 'below' | 'above' | 'right' | 'left';
+const GAP = 12;
+const EDGE = 16;
+const EDGE_Y = 8;
+/** A floating card anchored above/below the spotlight (beside it if neither fits), with an arrow; the page never moves. */
+function place(ring: Box | null, h: number, next: DOMRect | null) {
+  const W = Math.min(380, innerWidth - EDGE * 2);
+  const clampX = (x: number) => Math.max(EDGE, Math.min(x, innerWidth - W - EDGE));
+  const clampY = (y: number) => Math.max(EDGE_Y, Math.min(y, innerHeight - h - EDGE_Y));
+  if (!ring) return { pop: { top: clampY(innerHeight / 2 - h / 2), left: clampX(innerWidth / 2 - W / 2) }, arrow: null };
+  const bottom = ring.top + ring.height;
+  const right = ring.left + ring.width;
+  const room: Record<Side, number> = {
+    below: innerHeight - bottom - GAP - EDGE_Y - h,
+    above: ring.top - GAP - EDGE_Y - h,
+    right: innerWidth - right - GAP - EDGE - W,
+    left: ring.left - GAP - EDGE - W,
+  };
+  const cx = ring.left + ring.width / 2;
+  const cy = ring.top + ring.height / 2;
+  const at = (side: Side) =>
+    side === 'below' || side === 'above'
+      ? { left: clampX(ring.left), top: clampY(side === 'below' ? bottom + GAP : ring.top - GAP - h) }
+      : { left: side === 'right' ? right + GAP : ring.left - GAP - W, top: clampY(Math.min(ring.top, cy - 40)) };
+  const covers = (p: { left: number; top: number }) =>
+    !!next && !(p.left + W <= next.left || next.right <= p.left || p.top + h <= next.top || next.bottom <= p.top);
+  // Prefer below; never over the element the tour clicks next; else any side that fits; else the roomier of above/below.
+  const order: Side[] = ['below', 'above', 'right', 'left'];
+  const side =
+    order.find((s) => room[s] >= 0 && !covers(at(s))) ??
+    order.find((s) => room[s] >= 0) ??
+    (room.below >= room.above ? 'below' : 'above');
+  const { top, left } = at(side);
+  const style =
+    side === 'below' || side === 'above'
+      ? { left: Math.max(20, Math.min(cx - left, W - 20)) }
+      : { top: Math.max(20, Math.min(cy - top, h - 20)) };
+  return { pop: { top, left, width: W }, arrow: { side, style } };
+}
+
 // ---------- UI ----------
 /** hideButton: the start card has its own «Начать тур». */
 export function Tour({ hideButton = false }: { hideButton?: boolean }) {
@@ -308,21 +358,23 @@ export function Tour({ hideButton = false }: { hideButton?: boolean }) {
   useLayoutEffect(() => {
     if (!st.active) return;
     let raf = 0;
-    const tick = () => {
+    const measure = () => {
       const el = (step?.target && document.querySelector(step.target)) || (step?.pending && document.querySelector(step.pending));
       const r = el ? (el as HTMLElement).getBoundingClientRect() : null;
       setRect((old) => (old && r && old.x === r.x && old.y === r.y && old.width === r.width && old.height === r.height ? old : r));
+    };
+    const tick = () => {
+      measure();
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    // rAF stops in a background tab or hidden window; keep the spotlight right when it comes back.
+    const slow = setInterval(measure, 300);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearInterval(slow);
+    };
   }, [st.active, step]);
-
-  // Wide screens: page content shifts right, the popover docks in the left column — never over the next click.
-  useEffect(() => {
-    document.body.classList.toggle('tour-on', st.active);
-    return () => document.body.classList.remove('tour-on');
-  }, [st.active]);
 
   if (!st.active) return hideButton ? null : <TourButton i={st.i} />;
   if (!step) return null;
@@ -352,31 +404,21 @@ export function Tour({ hideButton = false }: { hideButton?: boolean }) {
 
   const pad = 8;
   const ring = rect && { top: rect.top - pad, left: rect.left - pad, width: rect.width + pad * 2, height: rect.height + pad * 2 };
-  const below = !ring || ring.top + ring.height + 280 < innerHeight;
-  const docked = innerWidth >= 1200;
-  const clampTop = (t: number) => Math.max(16, Math.min(t, innerHeight - popH - 16));
-  const pop = docked
-    ? { top: clampTop(96), left: 24 }
-    : ring
-      ? { top: clampTop(below ? ring.top + ring.height + 16 : ring.top - 16 - popH), left: Math.min(Math.max(16, ring.left), innerWidth - 400) }
-      : { top: clampTop(innerHeight / 2 - popH / 2), left: innerWidth / 2 - 190 };
+  const nextEl = step.next ? document.querySelector(step.next) : null;
+  const { pop, arrow } = place(ring, popH, nextEl?.getBoundingClientRect() ?? null);
   const waiting = !ready && !err;
 
   return (
     <>
       {ring ? <div className="tour-ring" style={ring} aria-hidden /> : <div className="tour-dim" aria-hidden />}
       <div className="tour-pop" ref={popRef} style={{ ...pop, maxHeight: innerHeight - 32 }} role="dialog" aria-label={`Тур: ${step.title}`}>
+        {arrow && <i className={`tour-arrow ${arrow.side}`} style={arrow.style} aria-hidden />}
         <div className="tour-progress" aria-hidden>
           <i style={{ width: `${((st.i + 1) / STEPS.length) * 100}%` }} />
         </div>
-        <div className="spread">
-          <span className="tour-count">
-            {st.i + 1} / {STEPS.length}
-          </span>
-          <button className="tour-x" onClick={exit} aria-label="Выйти из тура">
-            <Icon name="x" size={18} />
-          </button>
-        </div>
+        <button className="tour-x" onClick={exit} aria-label="Выйти из тура">
+          <Icon name="x" size={18} />
+        </button>
         <h2>{waiting ? (step.pending ? 'ИИ разбирает прайс…' : 'Ждём страницу…') : typo(step.title)}</h2>
         <p>{waiting ? (step.pending ? typo('Несколько секунд — как только витрина будет готова, покажем результат.') : '') : typo(step.text)}</p>
         {err && <p className="tour-err">{err}</p>}
@@ -410,6 +452,9 @@ export function Tour({ hideButton = false }: { hideButton?: boolean }) {
           <>
             <p className="tour-hint">{typo('Нажмите на подсвеченное — или «Далее», и тур сделает сам.')}</p>
             <div className="tour-actions">
+              <span className="tour-count">
+                {st.i + 1} / {STEPS.length}
+              </span>
               <button className="btn secondary sm" onClick={() => go(Math.max(0, st.i - 1))} disabled={st.i === 0 || busy}>
                 Назад
               </button>

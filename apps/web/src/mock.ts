@@ -152,8 +152,11 @@ export function createMockApi(): Api {
     async getShopByInvite(code) {
       return wait(shopOr404(code));
     },
+    async getMe() {
+      return fail(404, 'Покупатель не найден');
+    },
     async join(code, input) {
-      if (!contactText(input.contact)) fail(400, 'Нужен email или телефон — на него придёт чек');
+      if (!('contact' in input) || !contactText(input.contact)) fail(400, 'Нужен email или телефон — на него придёт чек');
       return wait({ buyer: { ...BUYER, name: input.name || BUYER.name, contact: input.contact }, shop: shopOr404(code), token: 'mock_buyer_token' });
     },
     async getBuyerShops() {

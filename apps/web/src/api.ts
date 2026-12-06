@@ -232,7 +232,10 @@ export interface Api {
   deleteProduct(shopId: Id, productId: Id): Promise<{ ok: true; hidden?: boolean }>;
   confirmStock(shopId: Id, orderId: Id): Promise<Order>;
   getShopByInvite(inviteCode: string): Promise<ShopPublic>;
-  join(inviteCode: string, input: JoinInput): Promise<JoinResult>;
+  /** Mini App: an empty body reuses the buyer the bot already onboarded (initData header only). */
+  join(inviteCode: string, input: JoinInput | Record<string, never>): Promise<JoinResult>;
+  /** The buyer behind initData / link token, with contact once the bot asked for it. */
+  getMe(): Promise<Buyer>;
   getBuyerShops(): Promise<ShopPublic[]>;
   getProducts(shopId: Id): Promise<Product[]>;
   getMandates(): Promise<MandateView[]>;
@@ -273,6 +276,14 @@ export const auth = {
   /** The bot's web link carries `?t=<signed token>`: keep it for this tab, drop it from the address bar. */
   captureLinkToken() {
     const url = new URL(location.href);
+    // Shop bot «Открыть кабинет»: /shop/<id>?key=<adminToken>.
+    const key = url.searchParams.get('key');
+    const shopId = url.pathname.match(/^\/shop\/([^/]+)/)?.[1];
+    if (key && shopId && shopId !== 'new') {
+      localStorage.setItem(adminKey(decodeURIComponent(shopId)), key);
+      url.searchParams.delete('key');
+      history.replaceState(null, '', url);
+    }
     const t = url.searchParams.get('t');
     if (!t) return;
     sessionStorage.setItem(BUYER_TOKEN, t);
@@ -333,6 +344,7 @@ export const httpApi: Api = {
   getShopByInvite: (code) => req('GET', `/api/join/${e(code)}`),
   join: (code, input) => req('POST', `/api/join/${e(code)}`, input, buyerHeaders()),
   getBuyerShops: () => req('GET', '/api/buyers/me/shops', undefined, buyerHeaders()),
+  getMe: () => req('GET', '/api/buyers/me', undefined, buyerHeaders()),
   getProducts: (shopId) => req('GET', `/api/shops/${e(shopId)}/products`, undefined, buyerHeaders()),
   getMandates: () => req('GET', '/api/buyers/me/mandates', undefined, buyerHeaders()),
   checkout: (input) => req('POST', '/api/orders', input, buyerHeaders()),

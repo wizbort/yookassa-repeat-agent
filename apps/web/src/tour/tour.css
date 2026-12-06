@@ -41,12 +41,22 @@
   .start-steps { font-size: 16px; }
 }
 
-/* wide screens: the page moves right, the popover lives in the freed left column */
-@media (min-width: 1200px) {
-  body.tour-on #root { padding-left: 400px; transition: padding-left 0.25s var(--ease); }
-  body.tour-on .tour-pop { width: 352px; }
-}
+/* arrow pointing at the spotlight */
+.tour-pop { overflow: visible; }
+.tour-arrow { position: absolute; width: 14px; height: 14px; background: var(--surface); border: 1px solid var(--line); transform: rotate(45deg); }
+.tour-arrow.below { top: -8px; margin-left: -7px; border-right: 0; border-bottom: 0; }
+.tour-arrow.above { bottom: -8px; margin-left: -7px; border-left: 0; border-top: 0; }
+.tour-arrow.right { left: -8px; margin-top: -7px; border-right: 0; border-top: 0; }
+.tour-arrow.left { right: -8px; margin-top: -7px; border-left: 0; border-bottom: 0; }
+@media (max-width: 600px) { .tour-arrow { display: none; } }
 
 .tour-fab-menu { position: fixed; right: 20px; bottom: 20px; z-index: 80; }
 .tour-fab-menu .tour-fab { position: static; }
 @media (max-width: 760px) { .tour-fab-menu { bottom: 80px; right: 12px; } }
+
+/* compact card: close button in the corner, step counter in the button row */
+.tour-pop .tour-x { position: absolute; top: 10px; right: 10px; }
+.tour-pop h2 { margin-top: 0; padding-right: 32px; }
+.tour-actions .tour-count { margin-right: auto; }
+.tour-actions { align-items: center; margin-top: 12px; }
+.tour-pop .tour-progress { margin-right: 36px; margin-top: 2px; }
