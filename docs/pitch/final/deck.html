@@ -279,7 +279,7 @@ ol.steps li{padding-left:44px}
   <h1>С&nbsp;Регуляром Вася больше не&nbsp;думает о&nbsp;корме</h1>
   <p class="sub">Заказа нет — корм приходит</p>
   <div class="row3">
-    <div class="ic"><svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-6"/></svg><b>Агент считает</b><span>по&nbsp;чекам магазина: корма хватает на&nbsp;3&nbsp;недели</span></div>
+    <div class="ic"><svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-6"/></svg><b>Агент считает</b><span>по&nbsp;истории заказов: корма хватает на&nbsp;3&nbsp;недели</span></div>
     <div class="ic"><svg viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg><b>За&nbsp;3&nbsp;дня спрашивает</b><span>«Привезти корм в&nbsp;четверг за&nbsp;4&nbsp;770&nbsp;₽?»</span></div>
     <div class="ic a"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg><b>Вася: «Подтверждаю»</b><span>оплата картой, чек, доставка</span></div>
   </div>
@@ -292,7 +292,7 @@ ol.steps li{padding-left:44px}
   <h1>Что делает агент</h1>
   <ul>
     <li>Вася пишет как хочет: «перенеси на&nbsp;понедельник». <b>Регуляр понял все 25 живых ответов покупателей, обычные правила — 15 из&nbsp;25. Модель не&nbsp;ошиблась ни&nbsp;разу</b></li>
-    <li>Ищет в&nbsp;чеках по&nbsp;смыслу, а&nbsp;не&nbsp;по&nbsp;буквам: «RC Urinary» и&nbsp;«Роял Канин Уринари» — <b>один товар</b></li>
+    <li>Ищет в&nbsp;истории заказов по&nbsp;смыслу, а&nbsp;не&nbsp;по&nbsp;буквам: «RC Urinary» и&nbsp;«Роял Канин Уринари» — <b>один товар</b></li>
     <li>ИИ понимает, чего хочет Вася, — <b>код вызывает нужный из&nbsp;9 инструментов MCP ЮKassa: платёж, счёт, возврат</b></li>
     <li>Деньги — только после «да» человека. <b>Суммы считает код, не&nbsp;модель</b></li>
   </ul>
@@ -378,7 +378,7 @@ ol.steps li{padding-left:44px}
   <div class="auto">
     <div>
       <div class="who2">Агент делает сам</div>
-      <div class="ar"><span>Находит регулярные покупки в&nbsp;чеках магазина</span><code>get_receipts</code></div>
+      <div class="ar"><span>Находит регулярные покупки по&nbsp;истории заказов</span><code>ИИ</code></div>
       <div class="ar"><span>Считает расход и&nbsp;предлагает поручение с&nbsp;бюджетом</span><code>код + ИИ</code></div>
       <div class="ar"><span>Напоминает за&nbsp;3&nbsp;дня, понимает свободные ответы, подбирает замену</span><code>код + ИИ</code></div>
       <div class="ar"><span>Сверяет бюджет и&nbsp;статусы оплат</span><code>get_payment · get_payments</code></div>
@@ -387,11 +387,12 @@ ol.steps li{padding-left:44px}
       <div class="who2">Только после «да» человека</div>
       <div class="ar"><span>Каждое списание сохранённым способом с&nbsp;чеком</span><code>create_payment</code></div>
       <div class="ar"><span>Заказ сверх бюджета — ссылка на&nbsp;оплату</span><code>create_invoice · get_invoice</code></div>
-      <div class="ar"><span>Возврат при отмене или недовозе</span><code>create_refund · get_refund · get_refunds</code></div>
+      <div class="ar"><span>Возврат при отмене или недовозе: сколько уже вернули, итоговый статус</span><code>create_refund · get_refunds · get_refund</code></div>
+      <div class="ar"><span>Проверяет, что чек 54-ФЗ зарегистрирован — после оплаты и&nbsp;возврата</span><code>get_receipts</code></div>
       <p class="why">Платёж всегда подтверждает человек. Суммы считает код, не&nbsp;модель</p>
     </div>
   </div>
-  <div class="mcpwhy"><b>Почему MCP, а&nbsp;не&nbsp;API:</b> агент сам выбирает инструмент по&nbsp;ответу покупателя и&nbsp;ищет по&nbsp;чекам по&nbsp;смыслу, а&nbsp;не&nbsp;по&nbsp;точному названию, а&nbsp;магазин подключается одним токеном без разработки</div>
+  <div class="mcpwhy"><b>Почему MCP, а&nbsp;не&nbsp;API:</b> агент сам выбирает инструмент по&nbsp;ответу покупателя и&nbsp;ищет в&nbsp;истории заказов по&nbsp;смыслу, а&nbsp;не&nbsp;по&nbsp;точному названию, а&nbsp;магазин подключается одним токеном без разработки</div>
   <div class="src">Используем все 9 инструментов MCP ЮKassa · Повторное списание проверено в&nbsp;тестовом магазине 05.12.2026</div>
   <div class="pg"><img src="assets/logo.svg" alt="">13</div>
 </section>
