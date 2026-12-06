@@ -120,3 +120,11 @@
 .import-notes .warn-list { margin-top: 8px; font-size: 15px; }
 .edit-list > li.flag { background: var(--warn-soft); border-radius: 10px; padding-left: 8px; padding-right: 8px; }
 .edit-source { padding-left: 10px; font-size: 14px; color: var(--text-2); font-family: var(--mono); }
+
+.mcp-list { list-style: none; margin: 0; padding: 0; }
+.mcp-list li { display: grid; grid-template-columns: 140px minmax(0, 1fr) 96px auto auto 120px; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.mcp-list li:last-child { border-bottom: 0; }
+.mcp-list code { font: 600 14px/1.3 var(--mono); }
+.mcp-args { color: var(--text-2); min-width: 0; }
+.mcp-list .num { text-align: right; }
+@media (max-width: 900px) { .mcp-list li { grid-template-columns: 1fr auto; } .mcp-args, .mcp-list li > .muted { grid-column: 1 / -1; } }

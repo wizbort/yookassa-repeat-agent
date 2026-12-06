@@ -48,7 +48,7 @@
 .diagram .link::after { right: -5px; }
 
 /* screen 4: one screenshot-sized preview */
-.shop-preview { justify-self: start; width: 440px; padding: 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 24px 48px -32px rgba(21, 18, 43, 0.35); }
+.shop-preview { justify-self: start; width: 440px; padding: 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
 .shop-preview > .muted { font-size: 15px; font-weight: 600; }
 .pv-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
 .pv-row > div, .pv-big { display: flex; flex-direction: column; gap: 4px; padding: 16px; border-radius: 12px; background: var(--surface-2); }

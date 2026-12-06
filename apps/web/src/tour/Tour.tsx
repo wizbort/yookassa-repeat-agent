@@ -217,14 +217,19 @@ const STEPS: Step[] = [
     run: async () => {
       await clickText('[data-tour=inbox]', /напоминани/i);
       await clickText('[data-tour=inbox]', /Подтверждаю/);
-      await waitText('[data-tour=inbox]', /Списал|Списано/);
+      await waitText('[data-tour=inbox]', /Готово|Списал|Списано/);
     },
   },
   {
     path: (c) => (c.shop ? `/shop/${encodeURIComponent(c.shop.id)}` : '/shop/demo'),
     target: '[data-tour=cab-kpis]',
     title: 'Кабинет магазина',
-    text: 'Новый покупатель, поручение и прогноз выручки. Все вызовы MCP — в журнале сервера.',
+    text: 'Новый покупатель, поручение и прогноз выручки по поручениям.',
+  },
+  {
+    target: '[data-tour=mcp-calls]',
+    title: 'Вызовы MCP ЮKassa',
+    text: 'Каждая оплата, списание и проверка — настоящий вызов MCP ЮKassa. Отметка «реально» — по тестовому магазину ЮKassa.',
   },
   { title: 'Готово. Теперь попробуйте сами', text: 'Подключите свой магазин или откройте бота покупателем в Telegram.', final: true },
 ];

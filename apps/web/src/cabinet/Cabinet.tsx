@@ -178,6 +178,27 @@ function CabinetView({ shopId, demo, onUnauthorized }: { shopId: string; demo: b
           </div>
         </section>
 
+        {d.mcpCalls && d.mcpCalls.length > 0 && (
+          <section className="panel" data-tour="mcp-calls">
+            <div className="panel-head">
+              <h2>Вызовы MCP ЮKassa</h2>
+              <span className="muted">последние {Math.min(d.mcpCalls.length, 6)}</span>
+            </div>
+            <ul className="mcp-list">
+              {d.mcpCalls.slice(0, 6).map((c, n) => (
+                <li key={n}>
+                  <code>{c.tool}</code>
+                  <span className="mcp-args">{c.args}</span>
+                  <span className="num nowrap">{c.amount !== null ? rub(c.amount) : ''}</span>
+                  <Tag kind={/succeeded|ok/.test(c.status) ? 'ok' : /pending/.test(c.status) ? 'warn' : 'muted'}>{c.status}</Tag>
+                  <Tag kind={c.real ? 'ok' : 'sim'}>{c.real ? 'реально' : 'симуляция'}</Tag>
+                  <span className="muted nowrap">{dateTime(c.at)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         {d.pendingStock.length > 0 && <PendingStock shopId={d.shop.id} orders={d.pendingStock} readOnly={demo} />}
 
         {d.lostByStockTimeout && d.lostByStockTimeout.orders > 0 && (

@@ -266,9 +266,9 @@ export function createMockApi(): Api {
     async demoDashboard(shop) {
       return self.getDashboard(shop === 'rodnik' ? 'shop_rodnik' : 'shop_hvost');
     },
-    async tourPay(input) {
-      if (!input.items.length) fail(400, 'Корзина пуста');
-      return wait({ orderId: `order_${++seq}`, paymentId: PAY_ID(9), status: 'succeeded' }, 500);
+    async tourPay(orderId) {
+      const order = { ...asOrder(initialMandates()[0], 'paid'), id: orderId, status: 'delivering' as const };
+      return wait({ mode: 'stub' as const, paymentId: PAY_ID(9), status: 'succeeded', order }, 500);
     },
     async demoBuyers() {
       return wait([{ name: 'Анна', shop: 'Хвост и Миска', contact: 'a***@example.ru', link: '/s/hvost' }]);
@@ -395,6 +395,11 @@ function dashboardFor(shop: ShopPublic, events: DemoEvent[]): Dashboard {
       : [{ title: 'Вода питьевая, 19 л', qty: 76, unit: 'л', packs: 4, revenue: rub(1640) }],
     pendingStock: hvost ? [] : orders.filter((o) => o.status === 'confirmed'),
     lostByStockTimeout: hvost ? undefined : { orders: 1, revenue: rub(820), text: 'Один заказ отменён: наличие не подтвердили за 12 часов. С МойСкладом подтверждение автоматическое.' },
+    mcpCalls: [
+      { at: iso(DEMO_START), tool: 'create_payment', status: 'succeeded', amount: rub(4770), args: 'повторное списание сохранённой картой', real: true, receiptStatus: 'succeeded' },
+      { at: iso(DEMO_START - DAY), tool: 'create_payment', status: 'succeeded', amount: rub(2990), args: 'покупка на витрине, способ оплаты сохранён', real: true, receiptStatus: 'succeeded' },
+      { at: iso(DEMO_START - 30 * DAY), tool: 'get_payments', status: 'ok', amount: null, args: 'проверка ключа магазина', real: true, receiptStatus: null },
+    ],
     events: events
       .slice(-8)
       .reverse()

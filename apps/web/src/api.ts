@@ -141,6 +141,18 @@ export interface Dashboard {
   lostByStockTimeout?: { orders: number; revenue: Kopecks; text: string };
   pendingStock: OrderView[];
   events: EventLog[];
+  /** Latest YooKassa MCP calls of this shop, newest first (≤ 20). */
+  mcpCalls?: McpCall[];
+}
+
+export interface McpCall {
+  at: IsoDate;
+  tool: string;
+  status: string;
+  amount: Kopecks | null;
+  args: string;
+  real: boolean;
+  receiptStatus?: string | null;
 }
 
 /** One step of the demo scenario, from GET /api/demo/timeline. */
@@ -223,8 +235,8 @@ export interface Api {
   demoTimeline(): Promise<DemoTimeline>;
   demoMetrics(): Promise<DemoMetrics>;
   demoSimulate(input: DemoSimulateInput): Promise<DemoTimeline>;
-  /** DEMO_MODE tour: pay with the demo's pre-saved test method (real create_payment), buyer auth. */
-  tourPay(input: { shopId: Id; items: { productId: Id; qty: number }[] }): Promise<{ orderId: Id; paymentId: string; status: string }>;
+  /** DEMO_MODE tour: pay the buyer's pending storefront order with the seed's saved test card (real create_payment, or 'stub'). */
+  tourPay(orderId: Id): Promise<{ mode: 'real' | 'stub'; paymentId: string; status: string; order: Order }>;
   /** Seeded demo shop dashboard, masked, no auth (for the jury). */
   demoDashboard(shop?: 'hvost' | 'rodnik'): Promise<Dashboard>;
   demoBuyers(): Promise<DemoBuyer[]>;
@@ -324,7 +336,7 @@ export const httpApi: Api = {
   demoSimulate: (input) => req('POST', '/api/demo/simulate', input),
   demoDashboard: (shop) => req('GET', `/api/demo/dashboard${shop ? `?shop=${shop}` : ''}`),
   demoBuyers: () => req('GET', '/api/demo/buyers'),
-  tourPay: (input) => req('POST', '/api/demo/tour-pay', input, buyerHeaders()),
+  tourPay: (orderId) => req('POST', '/api/demo/tour/pay', { orderId }, buyerHeaders()),
   getInbox: () => req('GET', '/api/buyers/me/inbox', undefined, buyerHeaders()),
   pressButton: (data) => req('POST', '/api/actions', { data }, buyerHeaders()),
   reply: (text) => req('POST', '/api/buyers/me/reply', { text }, buyerHeaders()),

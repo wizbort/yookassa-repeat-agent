@@ -575,17 +575,17 @@ function Cart(props: {
     setBusy(true);
     setError(null);
     try {
-      if (tourActive()) {
-        // Tour: pay with the demo's pre-saved test method — a real create_payment, no card typing.
-        const paid = await api.tourPay({ shopId: shop.id, items: lines.map((p) => ({ productId: p.id, qty: cart[p.id] })) });
-        onPaid(paid.orderId);
-        return;
-      }
       const res = await api.checkout({
         shopId: shop.id,
         items: lines.map((p) => ({ productId: p.id, qty: cart[p.id] })),
         returnUrl: `${location.origin}/s/${encodeURIComponent(shop.inviteCode)}`,
       });
+      if (tourActive()) {
+        // Tour: the order exists; pay it with the demo's saved test card (real create_payment) — no card typing.
+        await api.tourPay(res.orderId);
+        onPaid(res.orderId);
+        return;
+      }
       if (openExternal(res.confirmationUrl)) onPayingElsewhere();
     } catch (e) {
       setError((e as Error).message);

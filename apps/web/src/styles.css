@@ -13,14 +13,14 @@
   --red: #c4301c;
 
   /* semantic (light) */
-  --bg: var(--paper);
+  --bg: var(--white);
   --surface: var(--white);
-  --surface-2: #efeeea;
+  --surface-2: #f7f7f8;
   --text: var(--ink);
   --text-2: #3b3a49;
   --muted: #66657a;
-  --line: #e3e1db;
-  --line-strong: #cfccc4;
+  --line: #ecebf0;
+  --line-strong: #dcdbe3;
   --primary: var(--violet);
   --primary-press: var(--violet-press);
   --on-primary: var(--white);
