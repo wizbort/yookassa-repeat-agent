@@ -290,6 +290,22 @@ const STEPS: Step[] = [
     },
     skip: () => refundSkipped,
   },
+  {
+    title: 'Сверх бюджета — ссылка на оплату',
+    text: 'Сумма больше бюджета — не списываем, покупатель получает ссылку на оплату.',
+    before: async () => {
+      invoiceSkipped = false;
+      try {
+        const shop = ctx().shop?.id ?? '';
+        if (sessionStorage.getItem('regulyar.tour.invoiced') === shop) return;
+        await api.tourInvoice();
+        sessionStorage.setItem('regulyar.tour.invoiced', shop);
+      } catch {
+        invoiceSkipped = true;
+      }
+    },
+    skip: () => invoiceSkipped,
+  },
   { title: 'Все 9 инструментов MCP ЮKassa', text: 'Подсвечены те, что вызвал этот прогон. Подключите свой магазин или откройте бота покупателем в Telegram.', final: true },
 ];
 
@@ -319,6 +335,7 @@ function settled(el: Element) {
 }
 
 let refundSkipped = false;
+let invoiceSkipped = false;
 
 // ---------- MCP calls made by the step: what the card shows as chips ----------
 const callKey = (c: McpCall) => `${c.at}|${c.tool}|${c.status}|${c.args}|${c.amount}`;
@@ -641,7 +658,7 @@ export function Tour({ hideButton = false }: { hideButton?: boolean }) {
             <li>MCP ЮKassa · {vs.mcpNote()}</li>
           </ul>
         )}
-        {chips.length > 0 && mcpBase?.forStep === vi && (
+        {chips.length > 0 && mcpBase?.forStep === vi && !vs.final && (
           <ul className="tour-mcp" aria-label="Вызовы MCP ЮKassa на этом шаге">
             {chips.map((c, n) => (
               <li key={n}>

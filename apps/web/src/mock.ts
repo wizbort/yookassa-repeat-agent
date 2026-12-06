@@ -272,6 +272,9 @@ export function createMockApi(): Api {
     async getShopMcp(shopId) {
       return wait({ calls: dashboardFor(shopOr404(shopId), events).mcpCalls ?? [] });
     },
+    async tourInvoice() {
+      return wait({ invoiceId: 'inv_mock', url: 'https://yookassa.ru/', status: 'pending', amount: 450000 }, 300);
+    },
     async refundOrder() {
       return wait({ ok: true }, 300);
     },
