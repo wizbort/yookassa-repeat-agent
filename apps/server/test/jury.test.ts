@@ -134,6 +134,26 @@ describe('DEMO_MODE jury path in the bot', () => {
 
     const dash = (await app.inject({ method: 'GET', url: `/api/shops/${shop.shop.id}/dashboard`, headers: { authorization: `Bearer ${shop.adminToken}` } })).json();
     expect(dash.mcpCalls[0]).toMatchObject({ tool: 'create_payment', status: 'succeeded', amount: 189000 });
+    // right after «Подтверждаю» the next delivery is ~a month out: the cabinet still shows the money
+    expect(dash.nextMandateOrders).toHaveLength(1);
+    expect(dash.nextMandateOrders[0]).toMatchObject({ total: 189000, buyerName: 'Гость' });
+    expect(dash.forecastRevenue).toBeGreaterThanOrEqual(189000);
+    expect(dash.forecastOrders).toBeGreaterThanOrEqual(1);
     expect((await app.inject({ method: 'GET', url: `/api/shops/${shop.shop.id}/mcp`, headers: { authorization: `Bearer ${shop.adminToken}` } })).json().calls.length).toBeGreaterThan(0);
+  });
+
+  it('AI cache: a fast failure is retried once, an LLM answer is cached by content', async () => {
+    const { ctx } = await seeded();
+    const { aiCached } = await import('../src/aicache.ts');
+    let calls = 0;
+    const flaky = async () => (++calls === 1 ? { result: 'x', source: 'fallback' as const } : { result: 'ИИ-текст', source: 'llm' as const });
+    expect(await aiCached(ctx, 'k', { a: 1 }, flaky, 5000)).toMatchObject({ result: 'ИИ-текст', source: 'llm' });
+    expect(calls).toBe(2);
+    expect(await aiCached(ctx, 'k', { a: 1 }, flaky, 5000)).toMatchObject({ result: 'ИИ-текст', source: 'llm' });
+    expect(calls).toBe(2); // from the cache
+    const slow = () => new Promise<{ result: string; source: 'llm' }>((r) => setTimeout(() => r({ result: 'поздно', source: 'llm' }), 2600));
+    expect(await aiCached(ctx, 'k', { a: 2 }, slow, 2500)).toBeNull(); // timed out
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await aiCached(ctx, 'k', { a: 2 }, slow, 2500)).toMatchObject({ result: 'поздно' }); // the late answer was cached
   });
 });

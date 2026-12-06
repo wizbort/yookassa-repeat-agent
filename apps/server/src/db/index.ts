@@ -147,6 +147,7 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE products ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;`,
   // the price-list title before the AI tidied it («было: …» on the storefront editor)
   `ALTER TABLE products ADD COLUMN source_title TEXT;`,
+  `CREATE TABLE ai_cache (key TEXT PRIMARY KEY, value TEXT NOT NULL, created_at TEXT NOT NULL);`,
 ];
 
 export type Db = ReturnType<typeof openDb>;

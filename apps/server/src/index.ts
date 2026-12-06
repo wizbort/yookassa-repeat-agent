@@ -9,6 +9,7 @@ import { startScheduler } from './scheduler.ts';
 import { readSeedOutput, seedDemo } from './seed.ts';
 import { stubConfig } from './stubs/yookassa.ts';
 import { demoClock } from './util.ts';
+import { warmDemoAi } from './warm.ts';
 
 const root = resolve(fileURLToPath(import.meta.url), '../../../..');
 const env = process.env;
@@ -42,6 +43,8 @@ if (!bot) console.log('Telegram bot is off (no TELEGRAM_BOT_TOKEN or Telegram un
 const app = buildApp(ctx);
 await app.listen({ port, host: env.HOST || '0.0.0.0' });
 const stop = startScheduler(ctx, Number(env.TICK_MS) || 30_000);
+// warm the AI cache for the web demo's sample price lists (background, never blocks start-up)
+if (config.demoMode && ctx.ports.ai.enabled) void warmDemoAi(ctx).then(() => console.log('demo AI cache warmed'), (e) => console.warn('demo AI warm-up failed', e));
 console.log(`Регуляр API on :${port} · YooKassa ${config.defaultMcpToken ? 'live (demo shops use YOOKASSA_MCP_TOKEN)' : 'offline stub'} · LLM ${ctx.ports.ai.enabled ? 'on' : 'fallback'} · demo ${config.demoMode ? 'on' : 'off'}`);
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const)

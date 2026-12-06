@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Buyer, BuyerContact, ShopCategory } from '@regulyar/core';
 import { forecastDemand } from '@regulyar/core';
-import { productKey } from '@regulyar/ai';
+import { cleanCatalogFallback, productKey } from '@regulyar/ai';
 import { buyerToken, hashToken, newAdminToken } from './auth.ts';
 import { logEvent, nowIso, yk, type Ctx } from './ctx.ts';
 import {
@@ -22,6 +22,7 @@ import {
   type ProductRow,
   type ShopRow,
 } from './db/repo.ts';
+import { aiCached } from './aicache.ts';
 import { HttpError } from './errors.ts';
 import { DAY, encrypt, parseCsv, rub } from './util.ts';
 
@@ -55,13 +56,13 @@ export type RawRow = Record<string, string | number | null | undefined>;
 export const keyOf = (title: string) =>
   productKey(title) || title.toLowerCase().replace(/ё/g, 'е').replace(/\d+(?:[.,]\d+)?\s*(кг|г|л|мл|шт|литр\S*)?/g, ' ').replace(/[^a-zа-я]+/g, '-').replace(/^-|-$/g, '');
 
-const norm = (t: string) => t.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+export const norm = (t: string) => t.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
 /** «было: …» only when the words changed, not just spaces or commas */
 const bare = (t: string) => norm(t).replace(/[\s,.]/g, '');
 const TITLE_COL = /наимен|назван|товар|номенклат|name|title|product|позиция|продукт/i;
 
 /** Title cell of a raw price-list row (same columns cleanCatalog reads), for the parallel naming pass. */
-const rowTitle = (r: Record<string, string>) =>
+export const rowTitle = (r: Record<string, string>) =>
   Object.entries(r).find(([k, v]) => TITLE_COL.test(k) && v.trim())?.[1] ??
   Object.values(r).reduce((a, v) => (/[a-zа-я]/i.test(v) && v.length > a.length ? v : a), '');
 
@@ -82,11 +83,13 @@ export async function importCatalog(ctx: Ctx, shop: ShopRow, input: { csv?: stri
   const rows = raw.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v === null || v === undefined ? '' : String(v)])));
   if (!rows.length) throw new HttpError(400, 'Пустой прайс: нужна таблица с заголовком (название, цена, …)');
   const titles = rows.map(rowTitle).filter(Boolean);
-  const naming = Promise.race([
-    ctx.ports.ai.normalizeProducts(titles).catch(() => null),
-    new Promise<null>((r) => setTimeout(() => r(null), Number(process.env.AI_CATALOG_NAMES_TIMEOUT_MS) || 20_000).unref()),
-  ]);
-  const [{ result, source }, names] = await Promise.all([ctx.ports.ai.cleanCatalog(rows, { defaultVatCode: shop.vatCode }), naming]);
+  const naming = aiCached(ctx, 'normalizeProducts', titles, () => ctx.ports.ai.normalizeProducts(titles), Number(process.env.AI_CATALOG_NAMES_TIMEOUT_MS) || 20_000);
+  // cached by content (the demo's sample list is warmed at start-up); the code parser if the LLM is too slow
+  const catalogInput = { rows, defaultVatCode: shop.vatCode };
+  const cleaning = aiCached(ctx, 'cleanCatalog', catalogInput, () => ctx.ports.ai.cleanCatalog(rows, { defaultVatCode: shop.vatCode }), Number(process.env.AI_CATALOG_TIMEOUT_MS) || 25_000).then(
+    (r) => r ?? { result: cleanCatalogFallback(rows, { defaultVatCode: shop.vatCode }), source: 'fallback' as const },
+  );
+  const [{ result, source }, names] = await Promise.all([cleaning, naming]);
 
   // member title → its group (canonical name + shared key)
   const groupOf = new Map<string, { key: string; canonicalTitle: string; i: number }>();
@@ -254,6 +257,19 @@ export function dashboard(ctx: Ctx, shopId: string) {
     shopId,
   );
   const forecast = forecastDemand(mandates, [], products, now, 30);
+  // The next order of every active mandate, even just past the 30-day window: right after
+  // «Подтверждаю» the next delivery is ~a month out and the cabinet must still show it.
+  const inWindow = new Set(forecast.orders.map((o) => o.mandateId));
+  const nextMandateOrders = mandates
+    .filter((m) => m.status === 'active')
+    .map((m) => {
+      const open = orders.find((o) => o.mandateId === m.id && ['scheduled', 'reminded', 'confirmed', 'stock_confirmed', 'charging', 'failed', 'invoiced'].includes(o.status));
+      const total = open?.total ?? m.items.reduce((sum, i) => sum + (products.find((p) => p.id === i.productId)?.price ?? 0) * i.qty, 0);
+      return { mandateId: m.id, buyerName: m.buyerName, date: open?.scheduledFor ?? m.nextOrderAt, total, products: m.items.map((i) => title.get(i.productId) ?? '').join(', ') };
+    })
+    .filter((n) => n.date && n.total > 0)
+    .sort((a, b) => a.date!.localeCompare(b.date!));
+  const beyond = nextMandateOrders.filter((n) => !inWindow.has(n.mandateId));
   const days = Array.from({ length: 30 }, (_, i) => ({ date: new Date(now.getTime() + i * DAY).toISOString().slice(0, 10), revenue: 0, orders: 0 }));
   for (const o of forecast.orders) {
     const d = days.find((x) => x.date === o.date.slice(0, 10));
@@ -282,7 +298,10 @@ export function dashboard(ctx: Ctx, shopId: string) {
     }),
     upcomingOrders: orders.map((o) => orderView(ctx, o)),
     forecast: days.map((d) => ({ ...d, date: `${d.date}T00:00:00.000Z` })),
-    forecastRevenue: forecast.revenue,
+    // 30-day forecast + the next order of mandates whose next delivery is just past the window
+    forecastRevenue: forecast.revenue + beyond.reduce((sum, n) => sum + n.total, 0),
+    forecastOrders: forecast.orders.length + beyond.length,
+    nextMandateOrders,
     forecastDemand: forecast.byProduct.map((p) => ({ title: p.title, qty: Math.round(p.units * 10) / 10, unit: UNIT[p.unit], packs: p.qty, revenue: p.revenue })),
     pendingStock: orders.filter((o) => o.status === 'confirmed' && o.stockDeadlineAt).map((o) => orderView(ctx, o)),
     events,
