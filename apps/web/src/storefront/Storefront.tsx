@@ -442,9 +442,12 @@ function Catalog({
   /** DEMO_MODE note naming the product bought before: the tour buys it again. */
   hint?: string | null;
 }) {
+  // demoNote quotes the exact product title: «…купили «<title>» — купите его ещё раз».
+  const quoted = (hint ?? "").match(/«([^«»]+)»/)?.[1];
   const note = (hint ?? "").toLowerCase();
   const hit =
-    products.find((p) => p.inStock && note && (note.includes(p.title.toLowerCase()) || note.includes(p.title.toLowerCase().split(",")[0]))) ??
+    (quoted && products.find((p) => p.title === quoted)) ||
+    products.find((p) => p.inStock && note && note.includes(p.title.toLowerCase())) ||
     products.find((p) => p.inStock);
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<string | null>(null);

@@ -217,7 +217,7 @@ const STEPS: Step[] = [
     run: async () => {
       await clickText('[data-tour=inbox]', /напоминани/i);
       await clickText('[data-tour=inbox]', /Подтверждаю/);
-      await waitText('[data-tour=inbox]', /Готово|Списал|Списано/);
+      await waitText('[data-tour=inbox]', /готово|списал|списано/i);
     },
   },
   {
