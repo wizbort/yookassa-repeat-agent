@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import QRCode from 'qrcode';
 import type { Buyer } from '@regulyar/core';
 import { handleAction, handleText } from './actions.ts';
-import { buyerFrom, requireShopAdmin, telegramUser, verifyInitData } from './auth.ts';
+import { buyerFrom, rateLimit, requireShopAdmin, telegramUser, verifyInitData } from './auth.ts';
 import { tellBuyer, type Ctx } from './ctx.ts';
 import { many, mandateById, one, orderById, productById, productsOf, shopById, type MandateRow, type OrderRow, type ShopRow } from './db/repo.ts';
 import { registerDemoRoutes } from './demo.ts';
@@ -67,10 +67,15 @@ export function buildApp(ctx: Ctx): FastifyInstance {
     reply.header('access-control-allow-origin', '*');
     reply.header('access-control-allow-headers', 'content-type, authorization, x-telegram-init-data');
     reply.header('access-control-allow-methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+    // Auth is a Bearer header, never a cookie, so the open CORS policy exposes nothing cross-site.
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('referrer-policy', 'no-referrer');
     if (req.method === 'OPTIONS') return reply.code(204).send();
   });
   app.setErrorHandler((err: Error & { status?: number; statusCode?: number }, _req, reply) => {
     const status = err instanceof HttpError ? err.status : (err.statusCode ?? 500);
+    const retryAfter = (err as { retryAfter?: number }).retryAfter;
+    if (retryAfter) reply.header('retry-after', String(retryAfter));
     if (status >= 500) console.error(err);
     reply.code(status).send({ error: status >= 500 ? 'Внутренняя ошибка, попробуйте ещё раз' : err.message });
   });
@@ -79,6 +84,7 @@ export function buildApp(ctx: Ctx): FastifyInstance {
 
   // ---------- shops (cabinet routes need the admin token returned at creation) ----------
   app.post<{ Body: Body }>('/api/shops', async (req) => {
+    rateLimit(`shops:${req.ip}`, 20); // each call hits MCP get_payments and the LLM
     const b = req.body ?? {};
     const tg = telegramUser(ctx, req);
     return createShop(ctx, {
@@ -161,7 +167,10 @@ export function buildApp(ctx: Ctx): FastifyInstance {
   app.post<{ Body: Body }>('/api/buyers/me/reply', async (req) => {
     const text = String(req.body?.text ?? '').trim();
     if (!text) throw new HttpError(400, 'Пустое сообщение');
-    return { message: await handleText(ctx, me(req).id, text) };
+    if (text.length > 1000) throw new HttpError(400, 'Слишком длинное сообщение (до 1000 символов)');
+    const buyerId = me(req).id;
+    rateLimit(`reply:${buyerId}`, 30); // each reply may go to the LLM
+    return { message: await handleText(ctx, buyerId, text) };
   });
   // A button from the web inbox: same callback data as in Telegram.
   app.post<{ Body: Body }>('/api/actions', async (req) => {

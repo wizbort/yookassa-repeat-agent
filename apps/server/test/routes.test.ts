@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.ts';
-import { buyerToken, verifyBuyerToken, verifyInitData } from '../src/auth.ts';
+import { buyerToken, rateLimit, verifyBuyerToken, verifyInitData } from '../src/auth.ts';
 import { seedDemo } from '../src/seed.ts';
 import { decrypt, encrypt, parseCsv } from '../src/util.ts';
 import { DAY, makeCtx } from './helpers.ts';
@@ -22,6 +22,15 @@ async function setup(demoMode = true) {
 }
 
 describe('API', () => {
+  it('auth edge cases: non-ASCII signature is rejected (not a 500), rate limit answers 429', () => {
+    const t = buyerToken('b1', 'secret');
+    const [id, exp, sig] = t.split('.');
+    expect(verifyBuyerToken(t, 'secret')).toBe('b1');
+    expect(verifyBuyerToken(`${id}.${exp}.${'я'.repeat(sig.length)}`, 'secret')).toBeNull();
+    for (let i = 0; i < 3; i++) rateLimit('test:rl', 3);
+    expect(() => rateLimit('test:rl', 3)).toThrow(expect.objectContaining({ status: 429 }));
+  });
+
   it('shop connects with a price list → products, invite link, admin key; token stored encrypted; cabinet needs the key', async () => {
     const { ctx, call } = await setup();
     const r = await call('POST', '/api/shops', { name: 'Кофейня', category: 'coffee', token: '', priceList: PRICE });

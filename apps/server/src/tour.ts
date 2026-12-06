@@ -3,7 +3,7 @@
 // the seed saved in the YooKassa test shop. Falls back to a simulated payment, never fails the tour.
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { buyerFrom, requireShopAdmin } from './auth.ts';
+import { buyerFrom, rateLimit, requireShopAdmin } from './auth.ts';
 import { logEvent, nowIso, shopToken, yk, type Ctx } from './ctx.ts';
 import { logPayment, many, orderById, shopById, type OrderRow } from './db/repo.ts';
 import { HttpError } from './errors.ts';
@@ -11,15 +11,6 @@ import { checkout, receiptFor, settlePaid } from './orders.ts';
 
 const MAX_AMOUNT = 1_000_000; // 10 000 ₽
 const PER_MINUTE = 10;
-const hits = new Map<string, number[]>();
-
-function rateLimit(ip: string) {
-  const now = Date.now();
-  const recent = (hits.get(ip) ?? []).filter((t) => now - t < 60_000);
-  if (recent.length >= PER_MINUTE) throw Object.assign(new HttpError(429, 'Слишком часто, подождите минуту'), { retryAfter: 60 });
-  recent.push(now);
-  hits.set(ip, recent);
-}
 
 /** A real saved test method from the seed (pm_… and sim-… are simulated ids). */
 const realSavedMethod = (ctx: Ctx) =>
@@ -82,7 +73,7 @@ export function registerTourRoutes(app: FastifyInstance, ctx: Ctx) {
   const handler = async (req: FastifyRequest<{ Body: { orderId?: string; shopId?: string; items?: unknown } }>, reply: FastifyReply) => {
     if (!ctx.config.demoMode) throw new HttpError(403, 'Только в DEMO_MODE=1');
     try {
-      rateLimit(req.ip);
+      rateLimit(`tour:${req.ip}`, PER_MINUTE);
     } catch (e) {
       reply.header('retry-after', '60');
       throw e;

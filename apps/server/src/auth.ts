@@ -8,7 +8,12 @@ import { HttpError } from './errors.ts';
 
 const b64 = (b: Buffer) => b.toString('base64url');
 const sign = (data: string, secret: string) => b64(createHmac('sha256', secret).update(data).digest());
-const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+// Constant-time compare; byte lengths are checked first (timingSafeEqual throws on a mismatch, e.g. non-ASCII input).
+const same = (a: string, b: string) => {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+};
 
 // Expiry is wall-clock time, never the demo clock (fast-forwarding must not expire links).
 export function buyerToken(buyerId: string, secret: string, now = new Date(), ttlDays = 30) {
@@ -72,4 +77,16 @@ export function requireShopAdmin(ctx: Ctx, req: FastifyRequest, shopId: string) 
   const t = bearer(req);
   if (!t || !shop.adminTokenHash || !same(hashToken(t), shop.adminTokenHash)) throw new HttpError(401, 'Нужен ключ кабинета магазина');
   return shop;
+}
+
+// ponytail: in-memory sliding window per process; move to Redis if the API runs on several nodes.
+const hits = new Map<string, number[]>();
+
+/** At most `perMinute` calls per key (IP or buyer) in the last 60 s, else 429. */
+export function rateLimit(key: string, perMinute: number) {
+  const now = Date.now();
+  const recent = (hits.get(key) ?? []).filter((t) => now - t < 60_000);
+  if (recent.length >= perMinute) throw Object.assign(new HttpError(429, 'Слишком часто, подождите минуту'), { retryAfter: 60 });
+  recent.push(now);
+  hits.set(key, recent);
 }
