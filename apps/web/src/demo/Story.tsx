@@ -17,7 +17,7 @@ export default function Story() {
   const last = i === SCREENS.length - 1;
 
   useEffect(() => {
-    history.replaceState(null, '', i ? `/demo?s=${i + 1}` : '/demo');
+    history.replaceState(null, '', `/demo/story${i ? `?s=${i + 1}` : ''}`);
   }, [i]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -119,7 +119,8 @@ function OnYooKassa() {
 function HowItWorks() {
   return (
     <div className="center-col">
-      <h1>{typo('Регуляр — надстройка над ЮKassa')}</h1>
+      <h1>{typo('Готовое решение для магазинов ЮKassa на базе MCP')}</h1>
+      <p className="say-lead">{typo('Подключается одним ключом из личного кабинета ЮKassa.')}</p>
       <div className="diagram" role="img" aria-label="Покупатель в Telegram — Регуляр, агент — ЮKassa">
         <div className="node">
           <Icon name="chat" size={28} />

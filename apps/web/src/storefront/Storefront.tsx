@@ -24,6 +24,7 @@ import {
 import { Inbox } from "./Inbox";
 import { MandateCard, Stepper } from "./MandateCard";
 import "./storefront.css";
+import { tourActive } from "../tour/Tour";
 
 const BUYER_KEY = "regulyar.buyer";
 
@@ -216,6 +217,7 @@ function Join({
         <label className="field">
           <span>Как к вам обращаться</span>
           <input
+            data-tour="join-name"
             value={name}
             onChange={(e) => setName(e.target.value)}
             autoComplete="given-name"
@@ -225,6 +227,7 @@ function Join({
         <label className="field">
           <span>Email или телефон для чека</span>
           <input
+            data-tour="join-contact"
             value={contact}
             onChange={(e) => setContact(e.target.value)}
             autoComplete="email"
@@ -238,7 +241,7 @@ function Join({
             <small>Чек по 54-ФЗ придёт сюда. Рекламу не присылаем.</small>
           )}
         </label>
-        <button className="btn block" disabled={busy}>
+        <button className="btn block" data-tour="join-submit" disabled={busy}>
           {busy ? "Открываем…" : "Открыть витрину"}
         </button>
       </form>
@@ -260,7 +263,7 @@ function Shop({ shop, buyer }: { shop: ShopPublic; buyer: Buyer | null }) {
   const receiptTo = buyer
     ? contactText(buyer.contact)
     : "ваш email или телефон";
-  const paidOrder = new URLSearchParams(location.search).get("paid");
+  const [paidOrder, setPaidOrder] = useState(() => new URLSearchParams(location.search).get("paid"));
   const [tab, setTab] = useState<Tab>(paidOrder ? "mandates" : "catalog");
   const [cart, setCart] = useState<CartState>({});
   const [showCart, setShowCart] = useState(false);
@@ -314,7 +317,7 @@ function Shop({ shop, buyer }: { shop: ShopPublic; buyer: Buyer | null }) {
           </div>
         )}
         {paidOrder && (
-          <div className="banner ok" role="status">
+          <div className="banner ok" role="status" data-tour="paid-banner">
             <b>Оплата прошла.</b> Чек придёт на {receiptTo}. Способ оплаты
             сохранён: списываем только после вашего «Подтверждаю».
           </div>
@@ -326,7 +329,7 @@ function Shop({ shop, buyer }: { shop: ShopPublic; buyer: Buyer | null }) {
           ) : !products.data ? (
             <ListSkeleton />
           ) : (
-            <Catalog products={products.data} cart={cart} setCart={setCart} />
+            <Catalog products={products.data} cart={cart} setCart={setCart} hint={sessionStorage.getItem("regulyar.demoNote")} />
           ))}
 
         {tab === "mandates" && (
@@ -377,7 +380,7 @@ function Shop({ shop, buyer }: { shop: ShopPublic; buyer: Buyer | null }) {
               {count} шт ·{" "}
               <b className="num">{rub(cartTotal(products.data ?? [], cart))}</b>
             </span>
-            <button className="btn sm" onClick={() => setShowCart(true)}>
+            <button className="btn sm" data-tour="cart-open" onClick={() => setShowCart(true)}>
               Оформить
             </button>
           </div>
@@ -389,6 +392,7 @@ function Shop({ shop, buyer }: { shop: ShopPublic; buyer: Buyer | null }) {
           <button
             key={id}
             className={tab === id ? "on" : ""}
+            data-tour={`tab-${id}`}
             aria-current={tab === id ? "page" : undefined}
             onClick={() => setTab(id)}
           >
@@ -414,6 +418,12 @@ function Shop({ shop, buyer }: { shop: ShopPublic; buyer: Buyer | null }) {
             setShowCart(false);
             setPayingElsewhere(true);
           }}
+          onPaid={(orderId) => {
+            setCart({});
+            setShowCart(false);
+            setPaidOrder(orderId);
+            mandates.reload();
+          }}
         />
       )}
     </>
@@ -424,11 +434,18 @@ function Catalog({
   products,
   cart,
   setCart,
+  hint,
 }: {
   products: Product[];
   cart: CartState;
   setCart: (c: CartState) => void;
+  /** DEMO_MODE note naming the product bought before: the tour buys it again. */
+  hint?: string | null;
 }) {
+  const note = (hint ?? "").toLowerCase();
+  const hit =
+    products.find((p) => p.inStock && note && (note.includes(p.title.toLowerCase()) || note.includes(p.title.toLowerCase().split(",")[0]))) ??
+    products.find((p) => p.inStock);
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<string | null>(null);
   const cats = useMemo(
@@ -485,7 +502,7 @@ function Catalog({
       )}
       <ul className="products">
         {shown.map((p) => (
-          <li key={p.id} className={p.inStock ? "" : "out"}>
+          <li key={p.id} className={p.inStock ? "" : "out"} data-tour={p.id === hit?.id ? "product-hit" : undefined}>
             <span className="pack num" aria-hidden>
               {pack(p.packSize) || "1 шт"}
             </span>
@@ -532,6 +549,7 @@ function Cart(props: {
   setCart: (c: CartState) => void;
   onClose: () => void;
   onPayingElsewhere: () => void;
+  onPaid: (orderId: string) => void;
 }) {
   const {
     shop,
@@ -541,6 +559,7 @@ function Cart(props: {
     setCart,
     onClose,
     onPayingElsewhere,
+    onPaid,
   } = props;
   const lines = products.filter((p) => cart[p.id] > 0);
   const total = cartTotal(products, cart);
@@ -556,6 +575,12 @@ function Cart(props: {
     setBusy(true);
     setError(null);
     try {
+      if (tourActive()) {
+        // Tour: pay with the demo's pre-saved test method — a real create_payment, no card typing.
+        const paid = await api.tourPay({ shopId: shop.id, items: lines.map((p) => ({ productId: p.id, qty: cart[p.id] })) });
+        onPaid(paid.orderId);
+        return;
+      }
       const res = await api.checkout({
         shopId: shop.id,
         items: lines.map((p) => ({ productId: p.id, qty: cart[p.id] })),
@@ -604,6 +629,7 @@ function Cart(props: {
         {error && <p className="error-text">{error}</p>}
         <button
           className="btn block"
+          data-tour="pay"
           disabled={busy || lines.length === 0}
           onClick={pay}
         >

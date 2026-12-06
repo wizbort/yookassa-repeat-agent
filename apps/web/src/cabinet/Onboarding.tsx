@@ -4,6 +4,7 @@ import { api, auth, isMock, type CatalogResult, type Product, type RawRow, type 
 import { pack, plural, rub, typo } from '../format';
 import { Icon, Link, Logo, Tag, toast } from '../ui';
 import { SAMPLE_ROWS, SAMPLE_WATER, parsePriceList } from './priceList';
+import { rememberTourShop } from '../tour/Tour';
 import './cabinet.css';
 
 const CATEGORIES: [ShopCategory, string][] = [
@@ -28,6 +29,7 @@ export default function Onboarding() {
   const [catalog, setCatalog] = useState<CatalogResult | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [checked, setChecked] = useState<string | null>(null);
+  const [checkLine, setCheckLine] = useState<string | null>(null);
   const [parsing, setParsing] = useState<RawRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -49,12 +51,15 @@ export default function Onboarding() {
       auth.setAdminToken(res.shop.id, res.adminToken);
       setAdminToken(res.adminToken);
       setShop(res.shop);
+      rememberTourShop({ id: res.shop.id, inviteCode: res.shop.inviteCode, name: res.shop.name });
       // Show the jury that the key was really checked through MCP before moving on.
       const check = (res as { check?: { payments: number; more?: boolean } | null }).check;
       const found = check
         ? `, найдено ${check.more ? `${check.payments}+` : check.payments} ${plural(check.payments, 'платёж', 'платежа', 'платежей')}`
         : '';
-      setChecked(res.shop.isTest || demoToken ? `Подключён тестовый магазин ЮKassa${found}` : `Ключ проверен: ЮKassa отвечает${found}`);
+      const line = res.shop.isTest || demoToken ? `Подключён тестовый магазин ЮKassa${found}` : `Ключ проверен: ЮKassa отвечает${found}`;
+      setChecked(line);
+      setCheckLine(line);
       await new Promise((r) => setTimeout(r, 1400));
       setChecked(null);
       setStep(2);
@@ -97,20 +102,20 @@ export default function Onboarding() {
           <p className="lead">{typo('Без разработки: ключ ЮKassa и прайс — и у магазина есть витрина в Telegram-боте и ссылка для покупателей.')}</p>
           <label className="field">
             <span>Название, как его знают покупатели</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Хвост и Миска" required autoFocus />
+            <input data-tour="shop-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Хвост и Миска" required autoFocus />
           </label>
           <div className="field">
             <span>Что продаёте</span>
             <div className="choice" role="group" aria-label="Категория">
               {CATEGORIES.map(([c, label]) => (
-                <button type="button" key={c} aria-pressed={category === c} onClick={() => setCategory(c)}>
+                <button type="button" key={c} data-tour={`cat-${c}`} aria-pressed={category === c} onClick={() => setCategory(c)}>
                   {label}
                 </button>
               ))}
             </div>
           </div>
           <div className="wizard-actions">
-            <button className="btn" disabled={!name.trim()}>
+            <button className="btn" data-tour="next0" disabled={!name.trim()}>
               Дальше
             </button>
           </div>
@@ -132,7 +137,7 @@ export default function Onboarding() {
             <input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" aria-invalid={!!error} />
             {error && <p className="error-text">{error}</p>}
           </label>
-          <div className="hint-box">
+          <div className="hint-box" data-tour="token-hint">
             <b>Где взять токен?</b>
             <p>{typo('Личный кабинет ЮKassa → выпустите MCP-токен. На хакатоне его выдаёт бот @yookassa_hack_dev_bot.')}</p>
             <a href={MCP_DOCS} target="_blank" rel="noreferrer">
@@ -152,7 +157,7 @@ export default function Onboarding() {
             <button className="btn" disabled={!!busy || !token.trim()}>
               {busy === 'connect' ? 'Проверяем ключ…' : 'Подключить'}
             </button>
-            <button type="button" className="btn ghost" disabled={!!busy} onClick={() => connect(true)}>
+            <button type="button" className="btn ghost" data-tour="demo-shop" disabled={!!busy} onClick={() => connect(true)}>
               {busy === 'demo' ? 'Подключаем…' : 'Нет токена — подключить тестовый магазин'}
             </button>
           </div>
@@ -162,6 +167,12 @@ export default function Onboarding() {
       {step === 2 && shop && (
         <section className="panel">
           <h1>Витрина</h1>
+          {checkLine && (
+            <p className="checked" data-tour="checked-line">
+              <Icon name="check" size={20} />
+              {checkLine}
+            </p>
+          )}
           <p className="lead">{typo('Загрузите прайс как есть — ИИ найдёт фасовку, категорию и данные для чека. Поправьте, что нужно: название, цену, наличие.')}</p>
           {!catalog && (
             <div className="row">
@@ -183,7 +194,7 @@ export default function Onboarding() {
                   }}
                 />
               </label>
-              <button className="btn secondary" disabled={!!busy} onClick={() => upload(category === 'water' ? SAMPLE_WATER : SAMPLE_ROWS)}>
+              <button className="btn secondary" data-tour="sample" disabled={!!busy} onClick={() => upload(category === 'water' ? SAMPLE_WATER : SAMPLE_ROWS)}>
                 Взять пример прайса
               </button>
             </div>
@@ -195,7 +206,7 @@ export default function Onboarding() {
               <Warnings warnings={catalog.warnings} />
               <EditableCatalog shopId={shop.id} initial={catalog.products} flagged={flagged(catalog)} />
               <div className="wizard-actions">
-                <button className="btn big" onClick={() => setStep(3)}>
+                <button className="btn big" data-tour="done-storefront" onClick={() => setStep(3)}>
                   Готово — витрина
                 </button>
                 <button className="btn ghost" onClick={() => setCatalog(null)}>
@@ -238,8 +249,8 @@ function EditableCatalog({ shopId, initial, flagged }: { shopId: string; initial
   };
   return (
     <ul className="edit-list" aria-label="Товары витрины">
-      {items.map((p) => (
-        <li key={p.id} className={`${p.inStock ? '' : 'off'} ${flagged.has(p.id) ? 'flag' : ''}`}>
+      {items.map((p, idx) => (
+        <li key={p.id} data-tour={idx === 0 ? 'edit-row' : undefined} className={`${p.inStock ? '' : 'off'} ${flagged.has(p.id) ? 'flag' : ''}`}>
           <div className="edit-main">
             <input
               className="edit-title"
@@ -260,6 +271,7 @@ function EditableCatalog({ shopId, initial, flagged }: { shopId: string; initial
           </div>
           <label className="edit-price">
             <input
+              data-tour={idx === 0 ? 'edit-price' : undefined}
               inputMode="decimal"
               defaultValue={String(p.price / 100)}
               aria-label={`Цена, ₽: ${p.title}`}
@@ -307,8 +319,8 @@ function Share({ shop, adminToken }: { shop: ShopPublic; adminToken: string }) {
 
   return (
     <div className="stack">
-      <section className="panel share">
-        <div className="share-qr" role="img" aria-label="QR-код ссылки-приглашения" dangerouslySetInnerHTML={{ __html: svg }} />
+      <section className="panel share" data-tour="share">
+        <div className="share-qr" data-tour="share-qr" role="img" aria-label="QR-код ссылки-приглашения" dangerouslySetInnerHTML={{ __html: svg }} />
         <div className="share-main">
           <h1>{typo(`«${shop.name}» подключён`)}</h1>
           {shop.isTest && (
@@ -375,7 +387,7 @@ function AiProgress({ rows }: { rows: RawRow[] }) {
   const titles = rows.map((r) => String(Object.values(r).find((v) => typeof v === 'string' && v.trim()) ?? '').trim()).filter(Boolean);
   const current = titles.length ? titles[Math.min(titles.length - 1, Math.floor((pct / 95) * titles.length))] : '';
   return (
-    <div className="ai-progress" role="status" aria-live="polite">
+    <div className="ai-progress" data-tour="ai-progress" role="status" aria-live="polite">
       <p>
         <b>{typo(`ИИ разбирает ${rows.length} ${rows.length % 10 === 1 && rows.length % 100 !== 11 ? 'строку' : rows.length % 10 >= 2 && rows.length % 10 <= 4 && (rows.length % 100 < 12 || rows.length % 100 > 14) ? 'строки' : 'строк'} прайса…`)}</b>{' '}
         <span className="muted">обычно 20–30 секунд</span>

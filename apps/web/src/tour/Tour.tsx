@@ -1,0 +1,377 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { typo } from '../format';
+import { Icon, navigate } from '../ui';
+import './tour.css';
+
+// Demo tour on the REAL interface: spotlights an element, and on «Далее» types and clicks it
+// the way a person would, waits for the real API, then moves on. State lives in sessionStorage,
+// so the tour survives route changes; each visitor gets their own test shop and buyer.
+
+const KEY = 'regulyar.tour';
+const SHOP_KEY = 'regulyar.tour.shop';
+export const TOUR_EVENT = 'regulyar:tour';
+
+type Ctx = { shop: { id: string; inviteCode: string; name: string } | null };
+interface Step {
+  path?: (c: Ctx) => string | null;
+  /** Before the step shows (e.g. switch tab, reset the buyer). */
+  before?: (c: Ctx) => Promise<void> | void;
+  target?: string;
+  /** Spotlight this while `target` has not appeared yet (e.g. the AI progress). */
+  pending?: string;
+  title: string;
+  text: string;
+  /** What «Далее» does on the real page before advancing. */
+  run?: (c: Ctx) => Promise<void>;
+  final?: boolean;
+}
+
+export const tourActive = () => readState().active;
+function readState(): { i: number; active: boolean } {
+  try {
+    return { i: 0, active: false, ...JSON.parse(sessionStorage.getItem(KEY) ?? '{}') };
+  } catch {
+    return { i: 0, active: false };
+  }
+}
+const writeState = (s: { i: number; active: boolean }) => {
+  sessionStorage.setItem(KEY, JSON.stringify(s));
+  dispatchEvent(new Event(TOUR_EVENT));
+};
+export const startTour = () => writeState({ i: 0, active: true });
+export const rememberTourShop = (shop: { id: string; inviteCode: string; name: string }) => sessionStorage.setItem(SHOP_KEY, JSON.stringify(shop));
+const ctx = (): Ctx => {
+  try {
+    return { shop: JSON.parse(sessionStorage.getItem(SHOP_KEY) ?? 'null') };
+  } catch {
+    return { shop: null };
+  }
+};
+
+// ---------- helpers that act like a person ----------
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function waitFor(sel: string, ms = 20000): Promise<HTMLElement> {
+  const t0 = Date.now();
+  for (;;) {
+    const el = document.querySelector<HTMLElement>(sel);
+    if (el) return el;
+    if (Date.now() - t0 > ms) throw new Error('Страница не ответила вовремя — нажмите «Далее» ещё раз или сделайте шаг сами');
+    await sleep(200);
+  }
+}
+async function waitText(scope: string, re: RegExp, ms = 45000) {
+  const t0 = Date.now();
+  while (!re.test(document.querySelector(scope)?.textContent ?? '')) {
+    if (Date.now() - t0 > ms) throw new Error('Ответ сервера задерживается — подождите и нажмите «Далее» ещё раз');
+    await sleep(300);
+  }
+}
+async function click(sel: string) {
+  const el = await waitFor(sel);
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  await sleep(250);
+  el.click();
+}
+async function clickText(scope: string, re: RegExp, ms = 45000) {
+  const t0 = Date.now();
+  for (;;) {
+    const btn = [...document.querySelectorAll<HTMLButtonElement>(`${scope} button`)].find((b) => re.test(b.textContent ?? '') && !b.disabled);
+    if (btn) {
+      btn.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      await sleep(300);
+      btn.click();
+      return;
+    }
+    if (Date.now() - t0 > ms) throw new Error('Кнопка ещё не появилась — подождите и нажмите «Далее» ещё раз');
+    await sleep(300);
+  }
+}
+const setValue = (el: HTMLInputElement, v: string) => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, v);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+};
+async function typeInto(sel: string, text: string) {
+  const el = (await waitFor(sel)) as HTMLInputElement;
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  el.focus();
+  setValue(el, '');
+  for (let i = 1; i <= text.length; i++) {
+    setValue(el, text.slice(0, i));
+    await sleep(40);
+  }
+}
+
+// ---------- the script ----------
+const STEPS: Step[] = [
+  {
+    path: () => '/shop/new',
+    target: '[data-tour=shop-name]',
+    title: 'Магазин подключается сам',
+    text: 'Без разработки: название, ключ ЮKassa и прайс. Тур заполнит сам.',
+    run: async () => {
+      await typeInto('[data-tour=shop-name]', 'Зоомагазин у дома');
+      await click('[data-tour=cat-pets]');
+      await click('[data-tour=next0]');
+      await waitFor('[data-tour=token-hint]');
+    },
+  },
+  {
+    target: '[data-tour=token-hint]',
+    title: 'Ключ ЮKassa',
+    text: 'Магазин берёт MCP-токен в личном кабинете ЮKassa. Для демо подключим тестовый магазин — у каждого свой.',
+    run: async () => {
+      await click('[data-tour=demo-shop]');
+      await waitFor('[data-tour=checked-line]', 60000);
+    },
+  },
+  {
+    target: '[data-tour=checked-line]',
+    title: 'Ключ проверен через MCP',
+    text: 'Регуляр вызвал get_payments — ЮKassa ответила. Это настоящий вызов MCP ЮKassa.',
+    run: async () => {
+      await click('[data-tour=sample]');
+    },
+  },
+  {
+    target: '[data-tour=edit-row]',
+    pending: '[data-tour=ai-progress]',
+    title: 'ИИ собрал витрину',
+    text: 'ИИ привёл названия, фасовку и данные для чека. Видно, что было в прайсе.',
+  },
+  {
+    target: '[data-tour=edit-price]',
+    title: 'Витрину можно поправить руками',
+    text: 'Название, цена, наличие — прямо здесь. Тур изменит цену и откроет ссылку для покупателей.',
+    run: async () => {
+      const el = (await waitFor('[data-tour=edit-price]')) as HTMLInputElement;
+      const v = Math.max(1, Math.round(Number(el.value.replace(',', '.')) * 0.9));
+      await typeInto('[data-tour=edit-price]', String(v));
+      el.blur();
+      await sleep(700);
+      await click('[data-tour=done-storefront]');
+      await waitFor('[data-tour=share-qr]');
+    },
+  },
+  {
+    target: '[data-tour=share]',
+    title: 'Ссылка и QR для покупателей',
+    text: 'Эту ссылку магазин отдаёт покупателям: на кассе, в чеке, в чате. Дальше — глазами покупателя.',
+  },
+  {
+    path: (c) => (c.shop ? `/s/${encodeURIComponent(c.shop.inviteCode)}` : null),
+    before: () => {
+      // A fresh web buyer for this tour.
+      sessionStorage.removeItem('regulyar.t');
+      sessionStorage.removeItem('regulyar.demoNote');
+      localStorage.removeItem('regulyar.buyer');
+    },
+    target: '[data-tour=join-name]',
+    title: 'Теперь — покупатель',
+    text: 'Покупатель открывает ссылку: в Telegram это бот, без Telegram — эта страница.',
+    run: async () => {
+      await typeInto('[data-tour=join-name]', 'Анна');
+      await typeInto('[data-tour=join-contact]', `anna.${Date.now().toString(36)}@example.com`);
+      await click('[data-tour=join-submit]');
+      await waitFor('[data-tour=tab-inbox]');
+    },
+  },
+  {
+    before: async () => {
+      await click('[data-tour=tab-inbox]');
+    },
+    target: '[data-tour=inbox]',
+    title: 'Бот ведёт покупателя',
+    text: 'Магазин помнит прошлую покупку. Купим тот же товар снова — и агент предложит привозить его сам.',
+    run: async () => {
+      await click('[data-tour=tab-catalog]');
+      await waitFor('[data-tour=product-hit]');
+    },
+  },
+  {
+    target: '[data-tour=product-hit]',
+    title: 'Покупка',
+    text: 'Тур добавит товар и оплатит сохранённой тестовой картой — настоящий create_payment в ЮKassa.',
+    run: async () => {
+      await click('[data-tour=product-hit] .add');
+      await click('[data-tour=cart-open]');
+      await click('[data-tour=pay]');
+      await waitFor('[data-tour=paid-banner]', 60000);
+    },
+  },
+  {
+    before: async () => {
+      await click('[data-tour=tab-inbox]');
+    },
+    target: '[data-tour=inbox]',
+    title: 'Агент предлагает поручение',
+    text: 'Поручение — разрешение привозить, когда заканчивается, в пределах бюджета. Расход считает код, текст пишет ИИ.',
+    run: async () => {
+      await clickText('[data-tour=inbox]', /поручени|привозить/i);
+      await sleep(800);
+    },
+  },
+  {
+    target: '[data-tour=inbox]',
+    title: '«Подтверждаю» — и всё',
+    text: 'Напоминание обычно приходит за 3 дня. В демо — сразу. Тур нажмёт «Подтверждаю».',
+    run: async () => {
+      await clickText('[data-tour=inbox]', /напоминани/i);
+      await clickText('[data-tour=inbox]', /Подтверждаю/);
+      await waitText('[data-tour=inbox]', /Списал|Списано/);
+    },
+  },
+  {
+    path: (c) => (c.shop ? `/shop/${encodeURIComponent(c.shop.id)}` : '/shop/demo'),
+    target: '[data-tour=cab-kpis]',
+    title: 'Кабинет магазина',
+    text: 'Новый покупатель, поручение и прогноз выручки. Все вызовы MCP — в журнале сервера.',
+  },
+  { title: 'Готово. Теперь попробуйте сами', text: 'Подключите свой магазин или откройте бота покупателем в Telegram.', final: true },
+];
+
+// ---------- UI ----------
+export function Tour() {
+  const [st, setSt] = useState(readState);
+  const [rect, setRect] = useState<DOMRect | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  const step = STEPS[st.i];
+  const entered = useRef(-1);
+
+  useEffect(() => {
+    const on = () => setSt(readState());
+    addEventListener(TOUR_EVENT, on);
+    return () => removeEventListener(TOUR_EVENT, on);
+  }, []);
+
+  // Enter a step: route, before-hook, then wait for its target.
+  useEffect(() => {
+    if (!st.active || !step || entered.current === st.i) return;
+    entered.current = st.i;
+    setErr(null);
+    setReady(false);
+    (async () => {
+      try {
+        const path = step.path?.(ctx());
+        if (path && location.pathname !== path) navigate(path);
+        await step.before?.(ctx());
+        if (step.target) (await waitFor(step.target, 90000)).scrollIntoView({ block: 'center', behavior: 'smooth' });
+        setReady(true);
+      } catch (e) {
+        setErr((e as Error).message);
+        setReady(true);
+      }
+    })();
+  }, [st, step]);
+
+  // Follow the highlighted element while the page moves.
+  useLayoutEffect(() => {
+    if (!st.active) return;
+    let raf = 0;
+    const tick = () => {
+      const el = (step?.target && document.querySelector(step.target)) || (step?.pending && document.querySelector(step.pending));
+      const r = el ? (el as HTMLElement).getBoundingClientRect() : null;
+      setRect((old) => (old && r && old.x === r.x && old.y === r.y && old.width === r.width && old.height === r.height ? old : r));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [st.active, step]);
+
+  if (!st.active) return <TourButton i={st.i} />;
+  if (!step) return null;
+
+  const go = (i: number) => {
+    entered.current = -1;
+    writeState({ i, active: true });
+  };
+  const exit = () => writeState({ i: st.i, active: false });
+  const next = async () => {
+    if (step.final) return exit();
+    setBusy(true);
+    setErr(null);
+    try {
+      if (step.run) await step.run(ctx());
+      go(st.i + 1);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pad = 8;
+  const ring = rect && { top: rect.top - pad, left: rect.left - pad, width: rect.width + pad * 2, height: rect.height + pad * 2 };
+  const below = !ring || ring.top + ring.height + 280 < innerHeight;
+  const pop = ring
+    ? { top: below ? Math.min(ring.top + ring.height + 16, innerHeight - 260) : Math.max(16, ring.top - 16 - 240), left: Math.min(Math.max(16, ring.left), innerWidth - 400) }
+    : { top: innerHeight / 2 - 140, left: innerWidth / 2 - 190 };
+
+  return (
+    <>
+      {ring ? <div className="tour-ring" style={ring} aria-hidden /> : <div className="tour-dim" aria-hidden />}
+      <div className="tour-pop" style={pop} role="dialog" aria-label={`Тур: ${step.title}`}>
+        <div className="tour-progress" aria-hidden>
+          <i style={{ width: `${((st.i + 1) / STEPS.length) * 100}%` }} />
+        </div>
+        <div className="spread">
+          <span className="tour-count">
+            {st.i + 1} / {STEPS.length}
+          </span>
+          <button className="tour-x" onClick={exit} aria-label="Выйти из тура">
+            <Icon name="x" size={18} />
+          </button>
+        </div>
+        <h2>{typo(step.title)}</h2>
+        <p>{typo(step.text)}</p>
+        {!ready && <p className="tour-wait">{step.pending ? 'ИИ разбирает прайс…' : 'Ждём страницу…'}</p>}
+        {err && <p className="tour-err">{err}</p>}
+        {step.final ? (
+          <div className="tour-final">
+            <button
+              className="btn"
+              onClick={() => {
+                exit();
+                navigate('/shop/new');
+              }}
+            >
+              Я магазин
+            </button>
+            <button
+              className="btn secondary"
+              onClick={() => {
+                exit();
+                navigate('/demo/story?s=5');
+              }}
+            >
+              Я покупатель в Telegram
+            </button>
+          </div>
+        ) : (
+          <>
+            <p className="tour-hint">{typo('Нажмите на подсвеченное — или «Далее», и тур сделает сам.')}</p>
+            <div className="tour-actions">
+              <button className="btn secondary sm" onClick={() => go(Math.max(0, st.i - 1))} disabled={st.i === 0 || busy}>
+                Назад
+              </button>
+              <button className="btn sm" onClick={next} disabled={busy}>
+                {busy ? 'Выполняем…' : 'Далее'}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
+function TourButton({ i }: { i: number }) {
+  const paused = i > 0 && i < STEPS.length - 1;
+  return (
+    <button className="tour-fab" onClick={() => writeState({ i: paused ? i : 0, active: true })}>
+      <Icon name="play" size={16} />
+      {paused ? `Продолжить тур · ${i + 1}/${STEPS.length}` : 'Тур по демо'}
+    </button>
+  );
+}

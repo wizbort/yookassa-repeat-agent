@@ -160,7 +160,7 @@ function CabinetView({ shopId, demo, onUnauthorized }: { shopId: string; demo: b
           </div>
         </header>
 
-        <section className="cab-kpis" aria-label="Главное">
+        <section className="cab-kpis" aria-label="Главное" data-tour="cab-kpis">
           <div>
             <span>Покупателей с поручением</span>
             <b className="num">{withMandate}</b>

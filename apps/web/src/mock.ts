@@ -266,6 +266,10 @@ export function createMockApi(): Api {
     async demoDashboard(shop) {
       return self.getDashboard(shop === 'rodnik' ? 'shop_rodnik' : 'shop_hvost');
     },
+    async tourPay(input) {
+      if (!input.items.length) fail(400, 'Корзина пуста');
+      return wait({ orderId: `order_${++seq}`, paymentId: PAY_ID(9), status: 'succeeded' }, 500);
+    },
     async demoBuyers() {
       return wait([{ name: 'Анна', shop: 'Хвост и Миска', contact: 'a***@example.ru', link: '/s/hvost' }]);
     },

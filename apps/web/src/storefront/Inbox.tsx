@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api as defaultApi, type Api, type InboxMessage } from '../api';
 import { dateTime, typo } from '../format';
 import { openExternal } from '../telegram';
@@ -9,6 +9,11 @@ type Client = Pick<Api, 'getInbox' | 'pressButton' | 'reply'>;
 /** The bot's messages and buttons for buyers without Telegram (it is throttled in Russia). */
 export function Inbox({ client = defaultApi, onAction }: { client?: Client; onAction?: () => void }) {
   const inbox = useLoad(() => client.getInbox(), [client]);
+  // Bot replies arrive asynchronously (payment status, reminders): poll while the tab is open.
+  useEffect(() => {
+    const t = setInterval(() => document.visibilityState === 'visible' && inbox.reload(), 4000);
+    return () => clearInterval(t);
+  }, [inbox.reload]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<string | null>(null);
@@ -31,7 +36,7 @@ export function Inbox({ client = defaultApi, onAction }: { client?: Client; onAc
   const messages = [...(inbox.data ?? [])].sort((a, b) => a.at.localeCompare(b.at));
 
   return (
-    <section className="inbox" aria-label="Сообщения">
+    <section className="inbox" aria-label="Сообщения" data-tour="inbox">
       <p className="muted small section-sub">Те же сообщения и кнопки, что в Telegram-боте, — если Telegram не открывается.</p>
       {inbox.error && <ErrorBox error={inbox.error} onRetry={inbox.reload} />}
       {!inbox.data && !inbox.error && <div className="loading">Загружаем…</div>}

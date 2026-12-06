@@ -223,6 +223,8 @@ export interface Api {
   demoTimeline(): Promise<DemoTimeline>;
   demoMetrics(): Promise<DemoMetrics>;
   demoSimulate(input: DemoSimulateInput): Promise<DemoTimeline>;
+  /** DEMO_MODE tour: pay with the demo's pre-saved test method (real create_payment), buyer auth. */
+  tourPay(input: { shopId: Id; items: { productId: Id; qty: number }[] }): Promise<{ orderId: Id; paymentId: string; status: string }>;
   /** Seeded demo shop dashboard, masked, no auth (for the jury). */
   demoDashboard(shop?: 'hvost' | 'rodnik'): Promise<Dashboard>;
   demoBuyers(): Promise<DemoBuyer[]>;
@@ -322,6 +324,7 @@ export const httpApi: Api = {
   demoSimulate: (input) => req('POST', '/api/demo/simulate', input),
   demoDashboard: (shop) => req('GET', `/api/demo/dashboard${shop ? `?shop=${shop}` : ''}`),
   demoBuyers: () => req('GET', '/api/demo/buyers'),
+  tourPay: (input) => req('POST', '/api/demo/tour-pay', input, buyerHeaders()),
   getInbox: () => req('GET', '/api/buyers/me/inbox', undefined, buyerHeaders()),
   pressButton: (data) => req('POST', '/api/actions', { data }, buyerHeaders()),
   reply: (text) => req('POST', '/api/buyers/me/reply', { text }, buyerHeaders()),
