@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { api, auth, isMock, type CatalogResult, type Product, type RawRow, type ShopCategory, type ShopPublic } from '../api';
-import { pack, rub, typo } from '../format';
+import { pack, plural, rub, typo } from '../format';
 import { Icon, Link, Logo, Tag, toast } from '../ui';
 import { SAMPLE_ROWS, SAMPLE_WATER, parsePriceList } from './priceList';
 import './cabinet.css';
@@ -50,12 +50,11 @@ export default function Onboarding() {
       setAdminToken(res.adminToken);
       setShop(res.shop);
       // Show the jury that the key was really checked through MCP before moving on.
-      const payments = (res as { check?: { payments?: number } }).check?.payments;
-      setChecked(
-        res.shop.isTest || demoToken
-          ? 'Подключён тестовый магазин ЮKassa'
-          : `Ключ проверен: ЮKassa отвечает${payments !== undefined ? `, найдено ${payments} платежей` : ''}`,
-      );
+      const check = (res as { check?: { payments: number; more?: boolean } | null }).check;
+      const found = check
+        ? `, найдено ${check.more ? `${check.payments}+` : check.payments} ${plural(check.payments, 'платёж', 'платежа', 'платежей')}`
+        : '';
+      setChecked(res.shop.isTest || demoToken ? `Подключён тестовый магазин ЮKassa${found}` : `Ключ проверен: ЮKassa отвечает${found}`);
       await new Promise((r) => setTimeout(r, 1400));
       setChecked(null);
       setStep(2);
