@@ -36,3 +36,16 @@ Checked 2026-12-06. Research capped at about 15 minutes, so it is not exhaustive
 ## Caveat for Q&A
 
 If the jury pushes back with "grocery already has 56%", agree. «Регуляр» does not target the Whiskas buyer. It targets the buyer of a specific, often expensive or vet-prescribed food who repurchases on a cycle. That buyer is the one marketplaces are taking from independent shops (rows 1, 3 and 6).
+
+## Цены Royal Canin Urinary S/O 1,5 кг и «автозаказ» у сетей (проверка 06.12.2026, Chrome, без входа в аккаунт)
+
+| Где | Цена 1,5 кг | Как | Источник |
+|---|---|---|---|
+| Яндекс Маркет (магазин Royal Canin) | 2 682 ₽ | «завтра, ПВЗ», Москва | проверка сессии презентации |
+| Бетховен | 2 842,40 ₽ (акция −20%, без акции 3 553 ₽) | — | https://www.bethowen.ru/search/?q=royal%20canin%20urinary%20s%2Fo%201.5 |
+| Petshop.ru | ≈ 2 843 ₽ (1 895 ₽/кг) по **автозаказу** | «Сегодня, заказав до 13:00», регион по умолчанию — Санкт-Петербург | https://www.petshop.ru/catalog/cats/food/veterinary_dry_feed/zabolevaniya-mochevydelitelnoy-sistemy/dlya_koshek_lechenie_i_profilaktika_mkb_urinary_s_o_lp34_6_kg_1038/ |
+| Четыре Лапы | 3 365 ₽ | — | 4lapy.ru (см. выше) |
+| Зоозавр | не проверено | сайт закрыт для VPN | — |
+
+**Petshop.ru уже продаёт через собственный «Автозаказ»**: «автоматическая доставка товаров по вашему расписанию», «скидка до 40%», «доставка по расписанию», «бесплатная отмена заказа». Вывод: крупная сеть сама построила повторный заказ и держит им клиента; у независимого магазина на ЮKassa такого инструмента нет — Регуляр даёт его без разработки, и с «да» перед каждым списанием.
+Разница в цене между маркетплейсом и зоомагазинами по акции — около 6% (2 682 против 2 842 ₽); магазину, который платит Регуляру 1,5% вместо 40–48% маркетплейсу, есть из чего дать скидку на поручение.
