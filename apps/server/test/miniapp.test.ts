@@ -27,3 +27,16 @@ describe('Mini App after the bot onboarded the buyer', () => {
     expect((await app.inject({ method: 'GET', url: '/api/buyers/me', headers: { 'x-telegram-init-data': initData(556) } })).statusCode).toBe(401); // unknown → form
   });
 });
+
+describe('buyer bot: pasted invite link or code', () => {
+  it('reads t.me ?start=, web /s/ links and bare codes of existing shops only', async () => {
+    const { inviteCodeFrom } = await import('../src/bot.ts');
+    const exists = (c: string) => c === 'hvost';
+    expect(inviteCodeFrom('https://t.me/regulyar_bot?start=hvost', exists)).toBe('hvost');
+    expect(inviteCodeFrom('t.me/regulyar_bot?start=hvost', exists)).toBe('hvost');
+    expect(inviteCodeFrom('https://regulyar.example/s/hvost?t=abc', exists)).toBe('hvost');
+    expect(inviteCodeFrom('  hvost ', exists)).toBe('hvost');
+    expect(inviteCodeFrom('подтверждаю', exists)).toBeNull();
+    expect(inviteCodeFrom('https://t.me/regulyar_bot?start=unknown', exists)).toBeNull();
+  });
+});

@@ -3,7 +3,7 @@
 import { Bot, InlineKeyboard, Keyboard, type Context } from 'grammy';
 import { handleAction, handleText } from './actions.ts';
 import { logEvent, type Button, type Ctx } from './ctx.ts';
-import { buyerByTelegram, many, mandateById, one, productById, type MandateRow, type ShopRow } from './db/repo.ts';
+import { buyerByTelegram, many, mandateById, one, productById, shopByInvite, type MandateRow, type ShopRow } from './db/repo.ts';
 import { mandateAction } from './flow.ts';
 import { buyerToken } from './auth.ts';
 import { demoPastPurchase } from './seed.ts';
@@ -84,29 +84,39 @@ export async function startBuyerBot(ctx: Ctx, token: string) {
     return c.reply(text + (kb ? '' : `\nВитрина: ${webLink(ctx, shop.inviteCode, buyerId)}`), { reply_markup: kb });
   }
 
+  /** Joins a shop by its invite code: /start <code>, a pasted link or code, or the demo button. */
+  async function joinByCode(c: Context, code: string) {
+    try {
+      const { buyer, shop } = joinShop(ctx, code, { telegramId: c.from!.id, name: c.from!.first_name });
+      const demo = demoPastPurchase(ctx, buyer.id, shop.id);
+      if (ctx.config.demoMode) {
+        // the bot is the instruction: short messages, one next action each
+        if (!hasContact(buyer)) return askContact(c, shop.id, demo);
+        return demoStep1(c, buyer.id, shop.id, demo);
+      }
+      await c.reply(
+        `Вы подключены к «${shop.name}». Покупайте на витрине как обычно. Когда заметим, что вы берёте что-то регулярно, предложим поручение: привозить, когда заканчивается, в пределах бюджета.`,
+        { reply_markup: storefrontButton(ctx, shop, buyer.id) },
+      );
+      if (!hasContact(buyer)) return askContact(c);
+      return c.reply('Меню внизу.', { reply_markup: MENU });
+    } catch (e) {
+      return c.reply(e instanceof HttpError ? e.message : 'Не получилось подключиться, попробуйте ещё раз.');
+    }
+  }
+
+  const askForLink = (c: Context) =>
+    c.reply(
+      `Пришлите ссылку на ваш магазин — тот, где вы обычно покупаете. Её дают магазины: на кассе, в чеке или в чате. Ссылка вида t.me/${ctx.config.botUsername || 'regulyar_bot'}?start=…`,
+      { reply_markup: ctx.config.demoMode ? new InlineKeyboard().text('Демо-магазин «Хвост и Миска»', 'j:hvost') : undefined },
+    );
+
   bot.command('start', async (c) => {
     const code = c.match?.trim();
-    if (code) {
-      try {
-        const { buyer, shop } = joinShop(ctx, code, { telegramId: c.from!.id, name: c.from!.first_name });
-        const demo = demoPastPurchase(ctx, buyer.id, shop.id);
-        if (ctx.config.demoMode) {
-          // the bot is the instruction: short messages, one next action each
-          if (!hasContact(buyer)) return askContact(c, shop.id, demo);
-          return demoStep1(c, buyer.id, shop.id, demo);
-        }
-        await c.reply(
-          `Вы подключены к «${shop.name}». Покупайте на витрине как обычно. Когда заметим, что вы берёте что-то регулярно, предложим поручение: привозить, когда заканчивается, в пределах бюджета.`,
-          { reply_markup: storefrontButton(ctx, shop, buyer.id) },
-        );
-        if (!hasContact(buyer)) return askContact(c);
-        return c.reply('Меню внизу.', { reply_markup: MENU });
-      } catch (e) {
-        return c.reply(e instanceof HttpError ? e.message : 'Не получилось подключиться, попробуйте ещё раз.');
-      }
-    }
-    if (buyerOf(c)) return c.reply('С возвращением! Меню внизу.', { reply_markup: MENU });
-    return c.reply(`Это Регуляр — повторные заказы в одно «да». Откройте ссылку-приглашение вашего магазина.${shopBotHint(ctx)}`);
+    if (code) return joinByCode(c, code);
+    const buyer = buyerOf(c);
+    if (buyer && buyerShops(ctx, buyer.id).length) return c.reply('С возвращением! Меню внизу.', { reply_markup: MENU });
+    return askForLink(c);
   });
 
   bot.hears('Мои магазины', async (c) => {
@@ -151,6 +161,10 @@ export async function startBuyerBot(ctx: Ctx, token: string) {
     const data = c.callbackQuery.data;
     const chatId = c.chat?.id ?? c.from.id;
     try {
+      if (data.startsWith('j:')) {
+        await c.answerCallbackQuery();
+        return await joinByCode(c, data.slice(2));
+      }
       const buyer = buyerOf(c);
       if (data.endsWith(':budget')) {
         states.set(chatId, { kind: 'budget', mandateId: data.split(':')[1] });
@@ -197,8 +211,11 @@ export async function startBuyerBot(ctx: Ctx, token: string) {
         states.delete(c.chat.id);
         return c.reply(`Бюджет: до ${rub(perOrder)} за раз, до ${rub(perMonth)} в месяц.`);
       }
+      // a pasted invite link or bare code joins that shop, same as /start <code>
+      const code = inviteCodeFrom(text, (x) => !!shopByInvite(ctx.db, x));
+      if (code) return await joinByCode(c, code);
       if (buyer) return c.reply(await handleText(ctx, buyer.id, text));
-      return c.reply(`Откройте ссылку-приглашение магазина, чтобы подключиться.${shopBotHint(ctx)}`);
+      return askForLink(c);
     } catch (e) {
       return c.reply(e instanceof HttpError ? e.message : 'Что-то пошло не так, попробуйте ещё раз.');
     }
@@ -210,4 +227,10 @@ export async function startBuyerBot(ctx: Ctx, token: string) {
   return bot;
 }
 
-const shopBotHint = (ctx: Ctx) => (ctx.config.shopBotUsername ? ` Вы магазин? Подключение — @${ctx.config.shopBotUsername}.` : '');
+/** Invite code from «t.me/<bot>?start=CODE», a web link «…/s/CODE» or a bare code, if such a shop exists. */
+export function inviteCodeFrom(text: string, exists: (code: string) => boolean): string | null {
+  const t = text.trim();
+  const m = /[?&]start=([\w-]{3,64})/.exec(t) ?? /\/s\/([\w-]{3,64})/.exec(t);
+  const code = m?.[1] ?? (/^[\w-]{3,64}$/.test(t) ? t : null);
+  return code && exists(code) ? code : null;
+}
