@@ -4,12 +4,12 @@ import { Bot, InlineKeyboard, InputFile, Keyboard, type Context } from 'grammy';
 import QRCode from 'qrcode';
 import type { ShopCategory } from '@regulyar/core';
 import { handleAction, handleText } from './actions.ts';
-import type { Button, Ctx } from './ctx.ts';
+import { logEvent, type Button, type Ctx } from './ctx.ts';
 import { buyerByTelegram, many, mandateById, one, productById, type MandateRow, type ShopRow } from './db/repo.ts';
 import { mandateAction } from './flow.ts';
 import { buyerToken } from './auth.ts';
 import { demoPastPurchase } from './seed.ts';
-import { buyerShops, createShop, dashboard, hasContact, HttpError, joinShop, setContact } from './shops.ts';
+import { buyerShops, createShop, dashboard, demoStep1Text, hasContact, HttpError, joinShop, setContact } from './shops.ts';
 import { rub, ruDate } from './util.ts';
 
 type Draft = { name?: string; category?: ShopCategory; token?: string; stockMode?: 'auto' | 'manual' };
@@ -92,16 +92,12 @@ export async function startBot(ctx: Ctx, token: string) {
   /** DEMO_MODE step 1 of 3: who you are, what will happen, one button. */
   async function demoStep1(c: Context, buyerId: string, shopId: string, again: string | null) {
     const shop = one<ShopRow>(ctx.db, 'SELECT * FROM shops WHERE id = ?', shopId)!;
-    const what = shop.category === 'pets' ? 'корм' : shop.category === 'water' ? 'воду' : 'товар';
     const url = `${ctx.config.publicUrl}/s/${shop.inviteCode}`;
     const kb = url.startsWith('https://') ? new InlineKeyboard().webApp('Открыть витрину', url) : publicLink(webLink(ctx, shop.inviteCode, buyerId)) ? new InlineKeyboard().url('Открыть витрину', webLink(ctx, shop.inviteCode, buyerId)) : undefined;
-    return c.reply(
-      `Вы — покупатель магазина «${shop.name}»${again ? `; для демо месяц назад вы уже купили «${again}»` : ''}.\n` +
-        `Регуляр заметит, что вы покупаете регулярно, и предложит привозить ${what}, когда заканчивается.\n` +
-        `Шаг 1 из 3: купите ${again ? `«${again}» ещё раз` : what} на витрине. Тестовая карта 5555 5555 5555 4444, любой срок и CVC.` +
-        (kb ? '' : `\nВитрина: ${webLink(ctx, shop.inviteCode, buyerId)}`),
-      { reply_markup: kb },
-    );
+    const text = demoStep1Text(shop, again);
+    // the web inbox shows the same step
+    logEvent(ctx, 'agent', 'message.buyer', '', { text, buttons: [[{ text: 'Открыть витрину', url }]] }, { buyerId, shopId });
+    return c.reply(text + (kb ? '' : `\nВитрина: ${webLink(ctx, shop.inviteCode, buyerId)}`), { reply_markup: kb });
   }
 
   bot.command('start', async (c) => {

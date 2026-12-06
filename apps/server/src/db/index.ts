@@ -145,6 +145,8 @@ const MIGRATIONS: string[] = [
   `,
   // a deleted product that is referenced by history stays, hidden from the storefront
   `ALTER TABLE products ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;`,
+  // the price-list title before the AI tidied it («было: …» on the storefront editor)
+  `ALTER TABLE products ADD COLUMN source_title TEXT;`,
 ];
 
 export type Db = ReturnType<typeof openDb>;

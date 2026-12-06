@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import type { Buyer } from '@regulyar/core';
 import { handleAction, handleText } from './actions.ts';
 import { buyerFrom, requireShopAdmin, telegramUser, verifyInitData } from './auth.ts';
-import type { Ctx } from './ctx.ts';
+import { tellBuyer, type Ctx } from './ctx.ts';
 import { many, mandateById, one, orderById, productById, productsOf, shopById, type MandateRow, type OrderRow, type ShopRow } from './db/repo.ts';
 import { registerDemoRoutes } from './demo.ts';
 import { demoPastPurchase } from './seed.ts';
@@ -11,7 +11,7 @@ import { HttpError } from './errors.ts';
 import { mandateAction, orderAction, stockAnswer, type MandateCommand, type OrderAction } from './flow.ts';
 import { pollPayment } from './money.ts';
 import { checkout, monthToDate } from './orders.ts';
-import { buyerShops, createShop, dashboard, deleteProduct, editProduct, importCatalog, inviteUrl, joinShop, setContact, shopPublic } from './shops.ts';
+import { buyerShops, createShop, dashboard, deleteProduct, demoStep1Text, editProduct, importCatalog, inviteUrl, joinShop, setContact, shopPublic } from './shops.ts';
 
 type Body = Record<string, any>;
 type P = { id: string; command: string; code: string };
@@ -125,6 +125,11 @@ export function buildApp(ctx: Ctx): FastifyInstance {
     const r = joinShop(ctx, req.params.code, { buyer: buyerFrom(ctx, req, false), telegramId: tg?.id ?? null, name: b.name ?? tg?.first_name, contact: b.contact ?? { email: b.email, phone: b.phone } });
     const again = demoPastPurchase(ctx, r.buyer.id, r.shop.id);
     const demoNote = again ? `Для демо месяц назад вы уже купили «${again}» — купите его ещё раз, и агент предложит поручение.` : undefined;
+    // DEMO_MODE: buyers without Telegram get the same guided step 1 in their web inbox
+    if (again) {
+      const shop = shopById(ctx.db, r.shop.id)!;
+      await tellBuyer(ctx, r.buyer, demoStep1Text(shop, again), [[{ text: 'Открыть витрину', url: r.shop.webUrl }]], { shopId: shop.id });
+    }
     return { ...r, demoNote };
   });
   const me = (req: FastifyRequest): Buyer => buyerFrom(ctx, req)!;

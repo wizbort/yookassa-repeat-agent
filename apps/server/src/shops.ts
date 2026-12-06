@@ -56,17 +56,62 @@ export type RawRow = Record<string, string | number | null | undefined>;
 export const keyOf = (title: string) =>
   productKey(title) || title.toLowerCase().replace(/ё/g, 'е').replace(/\d+(?:[.,]\d+)?\s*(кг|г|л|мл|шт|литр\S*)?/g, ' ').replace(/[^a-zа-я]+/g, '-').replace(/^-|-$/g, '');
 
+const norm = (t: string) => t.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+/** «было: …» only when the words changed, not just spaces or commas */
+const bare = (t: string) => norm(t).replace(/[\s,.]/g, '');
+const TITLE_COL = /наимен|назван|товар|номенклат|name|title|product|позиция|продукт/i;
+
+/** Title cell of a raw price-list row (same columns cleanCatalog reads), for the parallel naming pass. */
+const rowTitle = (r: Record<string, string>) =>
+  Object.entries(r).find(([k, v]) => TITLE_COL.test(k) && v.trim())?.[1] ??
+  Object.values(r).reduce((a, v) => (/[a-zа-я]/i.test(v) && v.length > a.length ? v : a), '');
+
+/** «Корм сухой для кошек индейка 2 кг» → «Корм сухой для кошек индейка, 2 кг»: capital letter, comma before the pack. */
+export const tidyTitle = (t: string) => {
+  const s = t.trim().replace(/\s+/g, ' ').replace(/,?\s+(\d+(?:[.,]\d+)?\s*(?:кг|г|л|мл|шт)\.?)$/i, ', $1');
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+
+/**
+ * Price list → storefront. Two AI passes run in parallel: cleanCatalog (prices, packs, categories,
+ * receipt fields) and normalizeProducts (clean names; the same product under different spellings
+ * → one group). Exact/near duplicates (same group + same pack) are merged with a warning; the
+ * original title stays in sourceTitle.
+ */
 export async function importCatalog(ctx: Ctx, shop: ShopRow, input: { csv?: string; rows?: RawRow[] }) {
   const raw = input.rows ?? (input.csv ? parseCsv(input.csv) : []);
   const rows = raw.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v === null || v === undefined ? '' : String(v)])));
   if (!rows.length) throw new HttpError(400, 'Пустой прайс: нужна таблица с заголовком (название, цена, …)');
-  const { result, source } = await ctx.ports.ai.cleanCatalog(rows, { defaultVatCode: shop.vatCode });
+  const titles = rows.map(rowTitle).filter(Boolean);
+  const naming = Promise.race([
+    ctx.ports.ai.normalizeProducts(titles).catch(() => null),
+    new Promise<null>((r) => setTimeout(() => r(null), Number(process.env.AI_CATALOG_NAMES_TIMEOUT_MS) || 20_000).unref()),
+  ]);
+  const [{ result, source }, names] = await Promise.all([ctx.ports.ai.cleanCatalog(rows, { defaultVatCode: shop.vatCode }), naming]);
+
+  // member title → its group (canonical name + shared key)
+  const groupOf = new Map<string, { key: string; canonicalTitle: string; i: number }>();
+  names?.result.groups.forEach((g, i) => g.members.forEach((m) => groupOf.set(norm(m), { key: g.key, canonicalTitle: g.canonicalTitle, i })));
+  const warnings = result.warnings.map((message) => ({ row: Number(/\d+/.exec(message)?.[0] ?? 0), message }));
+  const seen = new Map<string, string>();
+  let merged = 0;
   ctx.db.tx(() => {
-    for (const p of result.products) {
+    result.products.forEach((p, n) => {
+      const g = groupOf.get(norm(p.title));
+      const title = tidyTitle(names?.source === 'llm' && g?.canonicalTitle ? g.canonicalTitle : p.title);
+      const normalizedKey = (g?.key || keyOf(title)) ?? keyOf(title);
+      const dupKey = `${g ? `g${g.i}` : normalizedKey}|${JSON.stringify(p.packSize)}`;
+      if (seen.has(dupKey)) {
+        merged++;
+        warnings.push({ row: n + 1, message: `«${p.title}» — тот же товар, что «${seen.get(dupKey)}»: объединили в одну карточку` });
+        return;
+      }
+      seen.set(dupKey, title);
       const row = {
         sku: p.sku,
-        title: p.title,
-        normalizedKey: keyOf(p.title),
+        title,
+        sourceTitle: bare(title) !== bare(p.title) ? p.title : null,
+        normalizedKey,
         packSize: p.packSize,
         price: p.price,
         category: p.category,
@@ -77,10 +122,17 @@ export async function importCatalog(ctx: Ctx, shop: ShopRow, input: { csv?: stri
       const existing = one<ProductRow>(ctx.db, 'SELECT * FROM products WHERE shop_id = ? AND sku = ?', shop.id, p.sku);
       if (existing) update(ctx.db, 'products', existing.id, row);
       else insert(ctx.db, 'products', { id: newId(), shopId: shop.id, inStock: true, ...row });
-    }
+    });
   });
-  logEvent(ctx, 'agent', 'catalog.cleaned', `ИИ разобрал прайс: ${result.products.length} товаров из ${rows.length} строк`, { products: result.products.length, source }, { shopId: shop.id });
-  const warnings = result.warnings.map((message) => ({ row: Number(/\d+/.exec(message)?.[0] ?? 0), message }));
+  const renamed = result.products.length - merged;
+  logEvent(
+    ctx,
+    'agent',
+    'catalog.cleaned',
+    `ИИ разобрал прайс: ${renamed} товаров из ${rows.length} строк${merged ? `, ${merged} дубл. объединено` : ''}, названия приведены к виду витрины`,
+    { products: renamed, merged, source, namesSource: names?.source ?? 'timeout' },
+    { shopId: shop.id },
+  );
   return { products: productsOf(ctx.db, shop.id), warnings };
 }
 
@@ -280,4 +332,14 @@ export function deleteProduct(ctx: Ctx, shopId: string, productId: string) {
   else ctx.db.run('DELETE FROM products WHERE id = ?', p.id);
   logEvent(ctx, 'shop', 'catalog.edited', `Магазин убрал с витрины «${p.title}»`, {}, { shopId });
   return { ok: true, hidden: !!used };
+}
+
+/** DEMO_MODE step 1 of 3 (bot and web inbox say the same). */
+export function demoStep1Text(shop: ShopRow, again: string | null) {
+  const what = shop.category === 'pets' ? 'корм' : shop.category === 'water' ? 'воду' : 'товар';
+  return (
+    `Вы — покупатель магазина «${shop.name}»${again ? `; для демо месяц назад вы уже купили «${again}»` : ''}.\n` +
+    `Регуляр заметит, что вы покупаете регулярно, и предложит привозить ${what}, когда заканчивается.\n` +
+    `Шаг 1 из 3: купите ${again ? `«${again}» ещё раз` : what} на витрине. Тестовая карта 5555 5555 5555 4444, любой срок и CVC.`
+  );
 }

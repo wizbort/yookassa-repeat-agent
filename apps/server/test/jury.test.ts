@@ -72,4 +72,28 @@ describe('DEMO_MODE jury path in the bot', () => {
     expect(cut.length).toBeLessThanOrEqual(60);
     expect(cut).toMatch(/^Первое предложение довольно длинное\.( Второе\.)+$/);
   });
+
+  it('web buyer without Telegram: the same guided steps arrive in the web inbox', async () => {
+    const { ctx } = await seeded();
+    const { buildApp } = await import('../src/app.ts');
+    const app = buildApp(ctx);
+    const join = (await app.inject({ method: 'POST', url: '/api/join/hvost', payload: { name: 'Веб', contact: { email: 'web@example.com' } } })).json();
+    expect(join.demoNote).toMatch(/Royal Canin/);
+    const auth = { authorization: `Bearer ${join.token}` };
+    let inbox = (await app.inject({ method: 'GET', url: '/api/buyers/me/inbox', headers: auth })).json();
+    expect(inbox[0].text).toMatch(/Шаг 1 из 3: купите «Royal Canin Urinary S\/O, 2 кг» ещё раз/);
+    expect(inbox[0].buttons[0][0]).toMatchObject({ text: 'Открыть витрину', url: 'https://regulyar.test/s/hvost' });
+
+    const rc = productsOf(ctx.db, join.shop.id).find((p) => p.sku === 'RC-URI-2')!;
+    const order = (await app.inject({ method: 'POST', url: '/api/orders', headers: auth, payload: { shopId: join.shop.id, items: [{ productId: rc.id, qty: 1 }] } })).json();
+    stubPay(order.paymentId);
+    await app.inject({ method: 'GET', url: `/api/orders/${order.orderId}`, headers: auth });
+    inbox = (await app.inject({ method: 'GET', url: '/api/buyers/me/inbox', headers: auth })).json();
+    expect(inbox[0].text).toMatch(/Шаг 2 из 3/);
+    const accept = inbox[0].buttons[0][0];
+    expect(accept.text).toBe('Создать поручение');
+    await app.inject({ method: 'POST', url: '/api/actions', headers: auth, payload: { data: accept.data } });
+    inbox = (await app.inject({ method: 'GET', url: '/api/buyers/me/inbox', headers: auth })).json();
+    expect(inbox[0].buttons[0][0].text).toBe('Показать напоминание');
+  });
 });
