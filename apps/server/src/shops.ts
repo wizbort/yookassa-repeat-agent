@@ -184,6 +184,9 @@ export async function createShop(
     createdAt: nowIso(ctx),
   };
   insert(ctx.db, 'shops', shop);
+  // the key check (get_payments) ran before the shop existed: log it now so the shop's MCP list shows it
+  if (check)
+    logEvent(ctx, 'system', 'mcp.call', '', { tool: 'get_payments', args: 'проверка ключа ЮKassa', status: 'succeeded', amount: undefined, real: true, found: check.payments }, { shopId: shop.id });
   logEvent(ctx, 'shop', 'shop.connected', `Магазин «${shop.name}» подключён: токен ЮKassa${token ? ' проверен и зашифрован' : testShop ? ' — тестовый магазин ЮKassa' : ' — офлайн'}, ${shop.stockMode === 'auto' ? 'наличие из МойСклада' : 'наличие подтверждает магазин'}`, { category: shop.category, stockMode: shop.stockMode }, { shopId: shop.id });
   const catalog = input.csv || input.rows?.length ? await importCatalog(ctx, shop, input) : undefined;
   return { shop: shopPublic(ctx, shop), inviteUrl: inviteUrl(ctx, shop), adminToken, catalog, check };

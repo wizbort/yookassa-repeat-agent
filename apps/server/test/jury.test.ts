@@ -136,9 +136,14 @@ describe('DEMO_MODE jury path in the bot', () => {
     const done = (await app.inject({ method: 'POST', url: `/api/orders/${m2.nextOrder.id}/action`, headers: auth, payload: { action: 'confirm' } })).json();
     expect(done.order.status).toBe('delivering');
     expect(done.message).toMatch(/^Готово: списано/);
+    // «сверх бюджета»: invoice link for the mandate at budget + 500 ₽, then its status
+    const inv = (await app.inject({ method: 'POST', url: '/api/demo/tour/invoice', headers: auth, payload: {} })).json();
+    expect(inv).toMatchObject({ status: 'pending', amount: m2.budgetPerOrder + 50000 });
+    expect(inv.url).toMatch(/stub-pay\/sim-inv-/);
 
     const dash = (await app.inject({ method: 'GET', url: `/api/shops/${shop.shop.id}/dashboard`, headers: { authorization: `Bearer ${shop.adminToken}` } })).json();
-    expect(dash.mcpCalls[0]).toMatchObject({ tool: 'create_payment', status: 'succeeded', amount: 189000 });
+    expect(dash.mcpCalls.map((c: any) => c.tool)).toEqual(expect.arrayContaining(['create_invoice', 'get_invoice', 'create_payment']));
+    expect(dash.mcpCalls.find((c: any) => c.tool === 'create_payment')).toMatchObject({ status: 'succeeded', amount: 189000 });
     // right after «Подтверждаю» the next delivery is ~a month out: the cabinet still shows the money
     expect(dash.nextMandateOrders).toHaveLength(1);
     expect(dash.nextMandateOrders[0]).toMatchObject({ total: 189000, buyerName: 'Гость' });
