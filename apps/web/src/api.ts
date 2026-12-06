@@ -19,7 +19,7 @@ import { tg } from './telegram';
 export type { Buyer, EventLog, Id, IsoDate, Kopecks, Mandate, Order, PackSize, Product, Shop, ShopCategory };
 
 /** Shop as the API returns it: the YooKassa token never leaves the server. */
-export type ShopPublic = Omit<Shop, 'mcpToken'> & { inviteUrl: string };
+export type ShopPublic = Omit<Shop, 'mcpToken'> & { inviteUrl: string; /** DEMO_MODE shop on the server's test YooKassa token. */ isTest?: boolean };
 
 /** One row of the merchant's price list as parsed from CSV/XLSX (header → cell). */
 export type RawRow = Record<string, string | number | null>;
@@ -61,6 +61,8 @@ export interface JoinResult {
   shop: ShopPublic;
   /** Signed buyer token for the web (outside Telegram); kept in sessionStorage. */
   token?: string;
+  /** DEMO_MODE: which product the buyer «already bought» — buy it again to see the offer. */
+  demoNote?: string;
 }
 
 /** The buyer is identified by the auth header, never by the body. */
@@ -207,7 +209,8 @@ export interface Api {
   getDashboard(shopId: Id): Promise<Dashboard>;
   /** Shop edits the AI-built storefront: title, price (kopecks), in stock. */
   updateProduct(shopId: Id, productId: Id, patch: Partial<Pick<Product, 'title' | 'price' | 'inStock'>>): Promise<Product>;
-  deleteProduct(shopId: Id, productId: Id): Promise<{ ok: true }>;
+  /** hidden: true when purchases or mandates still refer to it (removed from the storefront, kept in history). */
+  deleteProduct(shopId: Id, productId: Id): Promise<{ ok: true; hidden?: boolean }>;
   confirmStock(shopId: Id, orderId: Id): Promise<Order>;
   getShopByInvite(inviteCode: string): Promise<ShopPublic>;
   join(inviteCode: string, input: JoinInput): Promise<JoinResult>;

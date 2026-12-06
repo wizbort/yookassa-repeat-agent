@@ -191,6 +191,7 @@ function Join({
         contact: isEmail ? { email: c } : { phone: c.replace(/[^\d+]/g, "") },
       });
       if (res.token) auth.setBuyerToken(res.token);
+      if (res.demoNote) sessionStorage.setItem('regulyar.demoNote', res.demoNote);
       localStorage.setItem(BUYER_KEY, JSON.stringify(res.buyer));
       onJoined(res.buyer);
     } catch (err) {
@@ -305,6 +306,11 @@ function Shop({ shop, buyer }: { shop: ShopPublic; buyer: Buyer | null }) {
             >
               Я оплатил — обновить
             </button>
+          </div>
+        )}
+        {sessionStorage.getItem('regulyar.demoNote') && (
+          <div className="banner" role="note">
+            <b>Демо:</b> {typo(sessionStorage.getItem('regulyar.demoNote')!)}
           </div>
         )}
         {paidOrder && (

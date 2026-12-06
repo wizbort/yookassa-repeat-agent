@@ -216,8 +216,8 @@ function EditableCatalog({ shopId, initial }: { shopId: string; initial: Product
     const before = items;
     setItems((l) => l.filter((x) => x.id !== p.id));
     try {
-      await api.deleteProduct(shopId, p.id);
-      toast('Товар убран с витрины');
+      const res = await api.deleteProduct(shopId, p.id);
+      toast(res.hidden ? 'Товар скрыт: по нему есть покупки' : 'Товар убран с витрины');
     } catch (e) {
       setItems(before);
       toast(`Не удалилось: ${(e as Error).message}`);
@@ -295,6 +295,11 @@ function Share({ shop, adminToken }: { shop: ShopPublic; adminToken: string }) {
         <div className="share-qr" role="img" aria-label="QR-код ссылки-приглашения" dangerouslySetInnerHTML={{ __html: svg }} />
         <div className="share-main">
           <h1>{typo(`«${shop.name}» подключён`)}</h1>
+          {shop.isTest && (
+            <p style={{ marginTop: 8 }}>
+              <Tag kind="warn">Тестовый магазин ЮKassa</Tag>
+            </p>
+          )}
           <p className="lead">{typo('Раздайте ссылку покупателям: на кассе, в чеке, в чате. Со второй покупки агент сам предложит привозить повторно.')}</p>
           <div className="copy-row">
             <input readOnly value={shop.inviteUrl} onFocus={(e) => e.target.select()} aria-label="Ссылка-приглашение" />
