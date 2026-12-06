@@ -5,9 +5,12 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { buyerFrom, rateLimit, requireShopAdmin } from './auth.ts';
 import { logEvent, nowIso, shopToken, yk, type Ctx } from './ctx.ts';
-import { logPayment, many, orderById, shopById, type OrderRow } from './db/repo.ts';
+import { buildReceipt } from '@regulyar/yookassa';
+import { logPayment, mandateById, many, one, orderById, productById, shopById, type MandateRow, type OrderRow } from './db/repo.ts';
 import { HttpError } from './errors.ts';
 import { checkout, receiptFor, settlePaid } from './orders.ts';
+import { hasContact } from './shops.ts';
+import { rub } from './util.ts';
 
 const MAX_AMOUNT = 1_000_000; // 10 000 ₽
 const PER_MINUTE = 10;
@@ -31,8 +34,10 @@ export async function tourPay(ctx: Ctx, o: OrderRow) {
         receipt: receiptFor(ctx, o),
         paymentMethodId: pm,
       });
-      logPayment(ctx.db, { id: pay.id, kind: 'initial', buyerId: o.buyerId, shopId: o.shopId, orderId: o.id, amount: o.total, status: pay.status, createdAt: nowIso(ctx) });
-      if (pay.status === 'succeeded') {
+      // get_payment: confirm the status of the payment we just created
+      const confirmed = await yk(ctx, shop, refs).getPayment(pay.id).catch(() => pay);
+      logPayment(ctx.db, { id: pay.id, kind: 'initial', buyerId: o.buyerId, shopId: o.shopId, orderId: o.id, amount: o.total, status: confirmed.status, createdAt: nowIso(ctx) });
+      if (confirmed.status === 'succeeded') {
         logEvent(ctx, 'system', 'demo.tour_pay', `Демо-тур: оплата ${o.total / 100} ₽ тестовой картой через MCP ЮKassa (реальный платёж)`, { real: true }, refs);
         await settlePaid(ctx, orderById(ctx.db, o.id)!, { id: pay.id, paymentMethodId: pm });
         return { mode: 'real' as const, paymentId: pay.id, status: pay.status };
@@ -97,6 +102,50 @@ export function registerTourRoutes(app: FastifyInstance, ctx: Ctx) {
   };
   app.post('/api/demo/tour/pay', handler);
   app.post('/api/demo/tour-pay', handler);
+
+  /**
+   * «Сверх бюджета»: an invoice link (create_invoice) for the buyer's mandate at budgetPerOrder + 500 ₽,
+   * then get_invoice for its status. Demo only: the mandate and its orders are not changed.
+   */
+  app.post<{ Body: { orderId?: string; mandateId?: string } }>('/api/demo/tour/invoice', async (req, reply) => {
+    if (!ctx.config.demoMode) throw new HttpError(403, 'Только в DEMO_MODE=1');
+    try {
+      rateLimit(req.ip);
+    } catch (e) {
+      reply.header('retry-after', '60');
+      throw e;
+    }
+    const buyer = buyerFrom(ctx, req)!;
+    const byOrder = req.body?.orderId ? orderById(ctx.db, String(req.body.orderId)) : undefined;
+    if (req.body?.orderId && (!byOrder || byOrder.buyerId !== buyer.id)) throw new HttpError(404, 'Заказ не найден');
+    const mandateId = byOrder?.mandateId ?? req.body?.mandateId;
+    const m = mandateId
+      ? mandateById(ctx.db, String(mandateId))
+      : one<MandateRow>(ctx.db, `SELECT * FROM mandates WHERE buyer_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1`, buyer.id);
+    if (!m || m.buyerId !== buyer.id) throw new HttpError(404, 'Поручение не найдено');
+    const shop = shopById(ctx.db, m.shopId)!;
+    if (!shop.isDemo) throw new HttpError(403, 'Только для тестовых магазинов');
+    if (!hasContact(buyer)) throw new HttpError(400, 'Нужен email или телефон для чека');
+    const amount = m.budgetPerOrder + 50_000;
+    const lines = m.items.map((i) => {
+      const p = productById(ctx.db, i.productId)!;
+      return { title: p.title, price: p.price, qty: i.qty };
+    });
+    const rest = amount - lines.reduce((s, l) => s + l.price * l.qty, 0);
+    if (rest > 0) lines.push({ title: 'Добавка к заказу (выше бюджета)', price: rest, qty: 1 });
+    const refs = { buyerId: buyer.id, shopId: shop.id };
+    const client = yk(ctx, shop, refs);
+    const inv = await client.createInvoice({
+      amount,
+      description: `Заказ сверх бюджета, «${shop.name}»`.slice(0, 128),
+      cart: lines.map((l) => ({ description: l.title.slice(0, 128), price: l.price, quantity: l.qty })),
+      expiresAt: new Date(Date.now() + 3 * 86_400_000),
+      receipt: buildReceipt({ taxSystemCode: shop.taxSystemCode, vatCode: shop.vatCode, customer: buyer.contact, items: lines }),
+    });
+    const checked = await client.getInvoice(inv.id).catch(() => inv);
+    logEvent(ctx, 'agent', 'invoice.created', `Сумма ${rub(amount)} выше бюджета ${rub(m.budgetPerOrder)} — без покупателя не списываем, отправили ссылку на оплату`, { amount, reason: 'over_order_budget' }, refs);
+    return { invoiceId: inv.id, url: checked.url ?? inv.url ?? null, status: checked.status, amount };
+  });
 
   app.get<{ Params: { id: string } }>('/api/shops/:id/mcp', async (req) => ({ calls: shopMcpCalls(ctx, requireShopAdmin(ctx, req, req.params.id).id) }));
 }
