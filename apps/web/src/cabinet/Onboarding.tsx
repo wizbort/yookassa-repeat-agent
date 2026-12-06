@@ -236,6 +236,10 @@ function EditableCatalog({ shopId, initial, flagged }: { shopId: string; initial
       toast(`Не сохранилось: ${(e as Error).message}`);
     }
   };
+  // Tour hooks: show a row the AI renamed; edit one without a pack size — the demo buyer later buys a packed item.
+  const withSource = (p: Product) => !!(p as Product & { sourceTitle?: string | null }).sourceTitle;
+  const showRow = (items.find(withSource) ?? items[0])?.id;
+  const editRow = (items.find((p) => !p.packSize && p.id !== showRow) ?? items[items.length - 1])?.id;
   const remove = async (p: Product) => {
     const before = items;
     setItems((l) => l.filter((x) => x.id !== p.id));
@@ -249,8 +253,8 @@ function EditableCatalog({ shopId, initial, flagged }: { shopId: string; initial
   };
   return (
     <ul className="edit-list" aria-label="Товары витрины">
-      {items.map((p, idx) => (
-        <li key={p.id} data-tour={idx === 0 ? 'edit-row' : undefined} className={`${p.inStock ? '' : 'off'} ${flagged.has(p.id) ? 'flag' : ''}`}>
+      {items.map((p) => (
+        <li key={p.id} data-tour={p.id === showRow ? 'edit-row' : undefined} className={`${p.inStock ? '' : 'off'} ${flagged.has(p.id) ? 'flag' : ''}`}>
           <div className="edit-main">
             <input
               className="edit-title"
@@ -271,7 +275,7 @@ function EditableCatalog({ shopId, initial, flagged }: { shopId: string; initial
           </div>
           <label className="edit-price">
             <input
-              data-tour={idx === 0 ? 'edit-price' : undefined}
+              data-tour={p.id === editRow ? 'edit-price' : undefined}
               inputMode="decimal"
               defaultValue={String(p.price / 100)}
               aria-label={`Цена, ₽: ${p.title}`}

@@ -284,6 +284,12 @@ export function Tour() {
     return () => cancelAnimationFrame(raf);
   }, [st.active, step]);
 
+  // Wide screens: page content shifts right, the popover docks in the left column — never over the next click.
+  useEffect(() => {
+    document.body.classList.toggle('tour-on', st.active);
+    return () => document.body.classList.remove('tour-on');
+  }, [st.active]);
+
   if (!st.active) return <TourButton i={st.i} />;
   if (!step) return null;
 
@@ -309,9 +315,13 @@ export function Tour() {
   const pad = 8;
   const ring = rect && { top: rect.top - pad, left: rect.left - pad, width: rect.width + pad * 2, height: rect.height + pad * 2 };
   const below = !ring || ring.top + ring.height + 280 < innerHeight;
-  const pop = ring
-    ? { top: below ? Math.min(ring.top + ring.height + 16, innerHeight - 260) : Math.max(16, ring.top - 16 - 240), left: Math.min(Math.max(16, ring.left), innerWidth - 400) }
-    : { top: innerHeight / 2 - 140, left: innerWidth / 2 - 190 };
+  const docked = innerWidth >= 1200;
+  const pop = docked
+    ? { top: 96, left: 24 }
+    : ring
+      ? { top: below ? Math.min(ring.top + ring.height + 16, innerHeight - 260) : Math.max(16, ring.top - 16 - 240), left: Math.min(Math.max(16, ring.left), innerWidth - 400) }
+      : { top: innerHeight / 2 - 140, left: innerWidth / 2 - 190 };
+  const waiting = !ready && !err;
 
   return (
     <>
@@ -328,9 +338,8 @@ export function Tour() {
             <Icon name="x" size={18} />
           </button>
         </div>
-        <h2>{typo(step.title)}</h2>
-        <p>{typo(step.text)}</p>
-        {!ready && <p className="tour-wait">{step.pending ? 'ИИ разбирает прайс…' : 'Ждём страницу…'}</p>}
+        <h2>{waiting ? (step.pending ? 'ИИ разбирает прайс…' : 'Ждём страницу…') : typo(step.title)}</h2>
+        <p>{waiting ? (step.pending ? typo('Обычно 20–30 секунд. Как только витрина будет готова, покажем результат.') : '') : typo(step.text)}</p>
         {err && <p className="tour-err">{err}</p>}
         {step.final ? (
           <div className="tour-final">
@@ -360,7 +369,7 @@ export function Tour() {
               <button className="btn secondary sm" onClick={() => go(Math.max(0, st.i - 1))} disabled={st.i === 0 || busy}>
                 Назад
               </button>
-              <button className="btn sm" onClick={next} disabled={busy}>
+              <button className="btn sm" onClick={next} disabled={busy || waiting}>
                 {busy ? 'Выполняем…' : 'Далее'}
               </button>
             </div>
