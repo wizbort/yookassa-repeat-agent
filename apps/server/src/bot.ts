@@ -14,7 +14,7 @@ import { rub, ruDate } from './util.ts';
 
 type Draft = { name?: string; category?: ShopCategory; token?: string; stockMode?: 'auto' | 'manual' };
 type State =
-  | { kind: 'contact'; shopId?: string }
+  | { kind: 'contact'; shopId?: string; again?: string | null }
   | { kind: 'budget'; mandateId: string }
   | { kind: 'shop'; step: 'name' | 'category' | 'token' | 'stock' | 'catalog'; draft: Draft };
 
@@ -81,8 +81,8 @@ export async function startBot(ctx: Ctx, token: string) {
 
   const buyerOf = (c: Context) => (c.from ? buyerByTelegram(ctx.db, c.from.id) : undefined);
   const ownedShops = (tg: number) => many<ShopRow>(ctx.db, 'SELECT * FROM shops WHERE owner_telegram_id = ? ORDER BY created_at', tg);
-  const askContact = (c: Context, shopId?: string) => {
-    states.set(c.chat!.id, { kind: 'contact', shopId });
+  const askContact = (c: Context, shopId?: string, again?: string | null) => {
+    states.set(c.chat!.id, { kind: 'contact', shopId, again });
     const text = ctx.config.demoMode ? 'Для чека нужен email — подойдёт любой, это тест. Напишите его в ответ.' : 'Для чека 54-ФЗ нужен email или телефон — спросим один раз. Напишите email или нажмите кнопку.';
     return c.reply(text, {
       reply_markup: new Keyboard().requestContact('Отправить телефон').resized().oneTime(),
@@ -90,15 +90,15 @@ export async function startBot(ctx: Ctx, token: string) {
   };
 
   /** DEMO_MODE step 1 of 3: who you are, what will happen, one button. */
-  async function demoStep1(c: Context, buyerId: string, shopId: string, pastPurchase: boolean) {
+  async function demoStep1(c: Context, buyerId: string, shopId: string, again: string | null) {
     const shop = one<ShopRow>(ctx.db, 'SELECT * FROM shops WHERE id = ?', shopId)!;
     const what = shop.category === 'pets' ? 'корм' : shop.category === 'water' ? 'воду' : 'товар';
     const url = `${ctx.config.publicUrl}/s/${shop.inviteCode}`;
     const kb = url.startsWith('https://') ? new InlineKeyboard().webApp('Открыть витрину', url) : publicLink(webLink(ctx, shop.inviteCode, buyerId)) ? new InlineKeyboard().url('Открыть витрину', webLink(ctx, shop.inviteCode, buyerId)) : undefined;
     return c.reply(
-      `Вы — покупатель магазина «${shop.name}»${pastPurchase ? '; для демо у вас уже есть покупка месяц назад' : ''}.\n` +
+      `Вы — покупатель магазина «${shop.name}»${again ? `; для демо месяц назад вы уже купили «${again}»` : ''}.\n` +
         `Регуляр заметит, что вы покупаете регулярно, и предложит привозить ${what}, когда заканчивается.\n` +
-        `Шаг 1 из 3: купите ${what} на витрине. Тестовая карта 5555 5555 5555 4444, любой срок и CVC.` +
+        `Шаг 1 из 3: купите ${again ? `«${again}» ещё раз` : what} на витрине. Тестовая карта 5555 5555 5555 4444, любой срок и CVC.` +
         (kb ? '' : `\nВитрина: ${webLink(ctx, shop.inviteCode, buyerId)}`),
       { reply_markup: kb },
     );
@@ -112,12 +112,11 @@ export async function startBot(ctx: Ctx, token: string) {
         const demo = demoPastPurchase(ctx, buyer.id, shop.id);
         if (ctx.config.demoMode) {
           // the bot is the instruction: short messages, one next action each
-          if (!hasContact(buyer)) return askContact(c, shop.id);
+          if (!hasContact(buyer)) return askContact(c, shop.id, demo);
           return demoStep1(c, buyer.id, shop.id, demo);
         }
         await c.reply(
-          `Вы подключены к «${shop.name}». Покупайте на витрине как обычно. Когда заметим, что вы берёте что-то регулярно, предложим поручение: привозить, когда заканчивается, в пределах бюджета.` +
-            (demo ? '\n\nДля демо мы добавили вам одну прошлую покупку месяц назад — купите корм на витрине ещё раз, и агент предложит поручение. Тестовая карта: 5555 5555 5555 4444, любой срок в будущем, любой CVC.' : ''),
+          `Вы подключены к «${shop.name}». Покупайте на витрине как обычно. Когда заметим, что вы берёте что-то регулярно, предложим поручение: привозить, когда заканчивается, в пределах бюджета.`,
           { reply_markup: storefrontButton(ctx, shop, buyer.id) },
         );
         if (!hasContact(buyer)) return askContact(c);
@@ -237,7 +236,7 @@ export async function startBot(ctx: Ctx, token: string) {
     setContact(ctx, buyer.id, { phone: c.message.contact.phone_number });
     const st = states.get(c.chat.id);
     states.delete(c.chat.id);
-    if (ctx.config.demoMode && st?.kind === 'contact' && st.shopId) return demoStep1(c, buyer.id, st.shopId, true);
+    if (ctx.config.demoMode && st?.kind === 'contact' && st.shopId) return demoStep1(c, buyer.id, st.shopId, st.again ?? null);
     return c.reply('Спасибо, чеки будут приходить на этот номер.', { reply_markup: MENU });
   });
 
@@ -265,7 +264,7 @@ export async function startBot(ctx: Ctx, token: string) {
       if (st?.kind === 'contact' && buyer) {
         setContact(ctx, buyer.id, text.includes('@') ? { email: text } : { phone: text });
         states.delete(c.chat.id);
-        if (ctx.config.demoMode && st.shopId) return demoStep1(c, buyer.id, st.shopId, true);
+        if (ctx.config.demoMode && st.shopId) return demoStep1(c, buyer.id, st.shopId, st.again ?? null);
         return c.reply('Спасибо, чеки будут приходить туда.', { reply_markup: MENU });
       }
       if (st?.kind === 'budget' && buyer) {

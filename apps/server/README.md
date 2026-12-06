@@ -24,6 +24,7 @@ With no `.env` it still runs: the YooKassa client is an in-memory stub, the AI u
 | `YOOKASSA_OFFLINE=1` | Forces the stub even when a token exists. |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` | Bot on, using long polling. The username is read from Telegram when not set. |
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | OpenAI-compatible LLM for `@regulyar/ai`. |
+| `AI_OFFER_TIMEOUT_MS` | How long the bot waits for the LLM offer text before using the code text. Default 12000. |
 | `DEMO_MODE=1` | Enables `POST /api/demo/simulate` and `GET /api/demo/buyers`. |
 | `SIMULATE_COOLDOWN_SEC` | Rate limit for simulate. Default 60. |
 | `SEED=0` / `SEED_WATER=1` | `SEED=0` skips the demo seed. `SEED_WATER=1` also seeds «Родник 19» at start. |

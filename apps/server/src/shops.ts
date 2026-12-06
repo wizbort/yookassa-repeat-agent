@@ -45,6 +45,7 @@ export const shopPublic = (ctx: Ctx, s: ShopRow) => ({
   createdAt: s.createdAt,
   inviteUrl: inviteUrl(ctx, s),
   webUrl: webJoinUrl(ctx, s),
+  isTest: !!s.isDemo,
 });
 
 export const hasContact = (b: Buyer) => !!((b.contact as { email?: string }).email || (b.contact as { phone?: string }).phone);
@@ -85,12 +86,14 @@ export async function importCatalog(ctx: Ctx, shop: ShopRow, input: { csv?: stri
 
 export async function createShop(
   ctx: Ctx,
-  input: { name: string; category: ShopCategory; token?: string; stockMode?: 'auto' | 'manual'; ownerTelegramId?: number | null; csv?: string; rows?: RawRow[]; isDemo?: boolean; inviteCode?: string },
+  input: { name: string; category: ShopCategory; token?: string; demoToken?: boolean; stockMode?: 'auto' | 'manual'; ownerTelegramId?: number | null; csv?: string; rows?: RawRow[]; isDemo?: boolean; inviteCode?: string },
 ) {
   const name = input.name?.trim();
   if (!name) throw new HttpError(400, 'Нужно название магазина');
   if (!CATEGORIES.includes(input.category)) throw new HttpError(400, `Категория: одна из ${CATEGORIES.join(', ')}`);
-  const token = input.token?.trim() ?? '';
+  const token = input.demoToken ? '' : (input.token?.trim() ?? '');
+  // DEMO_MODE without a token: a test shop on the server's own YooKassa test token (never echoed)
+  const testShop = !!input.isDemo || (ctx.config.demoMode && !token);
   if (token && ctx.ports.isLive(token)) {
     try {
       await validateToken(ctx.ports.yookassa(token));
@@ -110,11 +113,11 @@ export async function createShop(
     stockMode: input.stockMode ?? 'auto',
     ownerTelegramId: input.ownerTelegramId ?? null,
     adminTokenHash: hashToken(adminToken),
-    isDemo: !!input.isDemo,
+    isDemo: testShop,
     createdAt: nowIso(ctx),
   };
   insert(ctx.db, 'shops', shop);
-  logEvent(ctx, 'shop', 'shop.connected', `Магазин «${shop.name}» подключён: токен ЮKassa${token ? ' проверен и зашифрован' : ' — демо'}, ${shop.stockMode === 'auto' ? 'наличие из МойСклада' : 'наличие подтверждает магазин'}`, { category: shop.category, stockMode: shop.stockMode }, { shopId: shop.id });
+  logEvent(ctx, 'shop', 'shop.connected', `Магазин «${shop.name}» подключён: токен ЮKassa${token ? ' проверен и зашифрован' : testShop ? ' — тестовый магазин ЮKassa' : ' — офлайн'}, ${shop.stockMode === 'auto' ? 'наличие из МойСклада' : 'наличие подтверждает магазин'}`, { category: shop.category, stockMode: shop.stockMode }, { shopId: shop.id });
   const catalog = input.csv || input.rows?.length ? await importCatalog(ctx, shop, input) : undefined;
   return { shop: shopPublic(ctx, shop), inviteUrl: inviteUrl(ctx, shop), adminToken, catalog };
 }
@@ -230,4 +233,51 @@ export function dashboard(ctx: Ctx, shopId: string) {
     // upsell for shops without inventory sync (concept 2.4 §14)
     lostByStockTimeout: { orders: lost.n, revenue: lost.sum, text: lost.n ? `${lost.n} заказ(ов) на ${rub(lost.sum)} отменены: наличие не подтвердили вовремя. С МойСкладом — автоматически.` : '' },
   };
+}
+
+const UNITS = ['kg', 'g', 'l', 'pcs'];
+
+/** Storefront editing by the shop: title, price, stock, pack size. The product key stays (history and mandates rely on it). */
+export function editProduct(ctx: Ctx, shopId: string, productId: string, b: Record<string, unknown>) {
+  const p = productById(ctx.db, productId);
+  if (!p || p.shopId !== shopId || p.hidden) throw new HttpError(404, 'Товар не найден');
+  const patch: Partial<ProductRow> = {};
+  if (b.title !== undefined) {
+    if (typeof b.title !== 'string' || !b.title.trim() || b.title.length > 200) throw new HttpError(400, 'Название: от 1 до 200 символов');
+    patch.title = b.title.trim();
+  }
+  if (b.price !== undefined) {
+    if (!Number.isInteger(b.price) || (b.price as number) < 1 || (b.price as number) > 100_000_000) throw new HttpError(400, 'Цена — целое число копеек');
+    patch.price = b.price as number;
+  }
+  if (b.inStock !== undefined) {
+    if (typeof b.inStock !== 'boolean') throw new HttpError(400, 'inStock: true или false');
+    patch.inStock = b.inStock;
+  }
+  if (b.packSize !== undefined) {
+    const ps = b.packSize as { value?: unknown; unit?: unknown } | null;
+    if (ps !== null && (typeof ps !== 'object' || typeof ps.value !== 'number' || !(ps.value > 0) || !UNITS.includes(String(ps.unit))))
+      throw new HttpError(400, 'Фасовка: { value > 0, unit: kg | g | l | pcs } или null');
+    patch.packSize = ps === null ? null : { value: ps.value as number, unit: ps.unit as 'kg' | 'g' | 'l' | 'pcs' };
+  }
+  update(ctx.db, 'products', p.id, patch);
+  logEvent(ctx, 'shop', 'catalog.edited', `Магазин поправил витрину: «${patch.title ?? p.title}»`, { fields: Object.keys(patch) }, { shopId });
+  return productById(ctx.db, p.id)!;
+}
+
+/** Hard delete when nothing refers to the product; otherwise hidden (history and mandates keep their titles). */
+export function deleteProduct(ctx: Ctx, shopId: string, productId: string) {
+  const p = productById(ctx.db, productId);
+  if (!p || p.shopId !== shopId || p.hidden) throw new HttpError(404, 'Товар не найден');
+  const like = `%${p.id}%`;
+  const used = ctx.db.get(
+    `SELECT 1 FROM purchases WHERE items LIKE ? UNION SELECT 1 FROM orders WHERE items LIKE ? UNION SELECT 1 FROM mandates WHERE items LIKE ? LIMIT 1`,
+    like,
+    like,
+    like,
+  );
+  if (used) update(ctx.db, 'products', p.id, { hidden: true, inStock: false });
+  else ctx.db.run('DELETE FROM products WHERE id = ?', p.id);
+  logEvent(ctx, 'shop', 'catalog.edited', `Магазин убрал с витрины «${p.title}»`, {}, { shopId });
+  return { ok: true, hidden: !!used };
 }

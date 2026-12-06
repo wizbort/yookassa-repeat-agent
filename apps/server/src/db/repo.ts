@@ -6,7 +6,7 @@ import type { Db } from './index.ts';
 export const newId = () => randomUUID();
 
 const JSON_COLS = new Set(['items', 'contact', 'pack_size', 'payload']);
-const BOOL_COLS = new Set(['in_stock', 'auto_confirm', 'is_demo']);
+const BOOL_COLS = new Set(['in_stock', 'auto_confirm', 'is_demo', 'hidden']);
 
 const snake = (k: string) => k.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase());
 const camel = (k: string) => k.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
@@ -45,7 +45,7 @@ export const many = <T>(db: Db, sql: string, ...args: SQLInputValue[]) =>
 
 // Server-side extensions of the shared contract.
 export type ShopRow = Shop & { ownerTelegramId: number | null; adminTokenHash: string; isDemo: boolean };
-export type ProductRow = Product & { description: string; paymentSubject: string; vatCode: number | null };
+export type ProductRow = Product & { description: string; paymentSubject: string; vatCode: number | null; hidden?: boolean };
 export type MandateRow = Mandate & { explanation: string };
 export type OrderRow = Order & {
   missedReminders: number;
@@ -63,7 +63,7 @@ export type EventRow = EventLog & { shopId: string | null; buyerId: string | nul
 export const shopById = (db: Db, id: string) => one<ShopRow>(db, 'SELECT * FROM shops WHERE id = ?', id);
 export const shopByInvite = (db: Db, code: string) => one<ShopRow>(db, 'SELECT * FROM shops WHERE invite_code = ?', code);
 export const productsOf = (db: Db, shopId: string) =>
-  many<ProductRow>(db, 'SELECT * FROM products WHERE shop_id = ? ORDER BY category, title', shopId);
+  many<ProductRow>(db, 'SELECT * FROM products WHERE shop_id = ? AND hidden = 0 ORDER BY category, title', shopId);
 export const productById = (db: Db, id: string) => one<ProductRow>(db, 'SELECT * FROM products WHERE id = ?', id);
 export const buyerById = (db: Db, id: string) => one<Buyer>(db, 'SELECT * FROM buyers WHERE id = ?', id);
 export const buyerByTelegram = (db: Db, tg: number) => one<Buyer>(db, 'SELECT * FROM buyers WHERE telegram_id = ?', tg);

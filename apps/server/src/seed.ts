@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import type { PackSize } from '@regulyar/core';
 import { hashToken, newAdminToken } from './auth.ts';
 import { logEvent, nowIso, type Ctx } from './ctx.ts';
-import { insert, logPayment, newId, one, savePaymentMethod, type MandateRow, type ProductRow, type ShopRow } from './db/repo.ts';
+import { insert, logPayment, newId, one, productsOf, savePaymentMethod, type MandateRow, type ProductRow, type ShopRow } from './db/repo.ts';
 import { maybeOffer, recordPurchase } from './orders.ts';
 import { addDays, encrypt } from './util.ts';
 
@@ -204,20 +204,22 @@ export async function connectSecondShop(ctx: Ctx, out: SeedOutput = {}) {
 }
 
 /**
- * DEMO_MODE shortcut for people trying the bot: one purchase a month ago at the demo pet shop,
- * so a single storefront purchase is the 2nd restock and the agent proposes a mandate.
- * Only for a buyer with no purchases there yet. Returns true when added.
+ * DEMO_MODE shortcut for people trying the bot in ANY shop: one purchase a month ago of the shop's
+ * most regular-looking product, so a single storefront purchase of it is the 2nd restock and the
+ * agent proposes a mandate. Only for a buyer with no purchases there yet.
+ * Returns the title to buy again, or null.
  */
-export function demoPastPurchase(ctx: Ctx, buyerId: string, shopId: string) {
-  if (!ctx.config.demoMode) return false;
-  const shop = one<ShopRow>(ctx.db, `SELECT * FROM shops WHERE id = ? AND is_demo = 1 AND invite_code = 'hvost'`, shopId);
-  if (!shop || one(ctx.db, 'SELECT id FROM purchases WHERE buyer_id = ? AND shop_id = ?', buyerId, shopId)) return false;
-  const items = ['RC-URI-2', 'LITTER-10'].flatMap((sku) => {
-    const p = one<ProductRow>(ctx.db, 'SELECT * FROM products WHERE shop_id = ? AND sku = ?', shopId, sku);
-    return p ? [{ productId: p.id, qty: 1, price: p.price }] : [];
-  });
-  if (!items.length) return false;
+export function demoPastPurchase(ctx: Ctx, buyerId: string, shopId: string): string | null {
+  if (!ctx.config.demoMode) return null;
+  if (one(ctx.db, 'SELECT id FROM purchases WHERE buyer_id = ? AND shop_id = ?', buyerId, shopId)) return null;
+  const catalog = productsOf(ctx.db, shopId).filter((p) => p.inStock);
+  const bySku = (sku: string) => catalog.find((p) => p.sku === sku);
+  // the seeded pet shop: the same basket as its other buyers; elsewhere the first packed product
+  const picked = [bySku('RC-URI-2'), bySku('LITTER-10')].filter((p): p is ProductRow => !!p);
+  const main = picked[0] ?? catalog.find((p) => p.packSize) ?? catalog[0];
+  if (!main) return null;
+  const items = (picked.length ? picked : [main]).map((p) => ({ productId: p.id, qty: 1, price: p.price }));
   recordPurchase(ctx, { shopId, buyerId, paymentId: null, items, paidAt: addDays(nowIso(ctx), -28), source: 'import' });
-  logEvent(ctx, 'system', 'demo.past_purchase', 'Демо: покупателю добавлена одна прошлая покупка месяц назад', {}, { shopId, buyerId });
-  return true;
+  logEvent(ctx, 'system', 'demo.past_purchase', `Демо: покупателю добавлена прошлая покупка «${main.title}» месяц назад`, {}, { shopId, buyerId });
+  return main.title;
 }

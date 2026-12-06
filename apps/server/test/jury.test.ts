@@ -15,8 +15,8 @@ describe('DEMO_MODE jury path in the bot', () => {
     expect(before.regularBuyers.filter((b) => b.mandateStatus === 'active')).toHaveLength(3); // Анна, Мария, Ирина
 
     const { buyer, shop } = joinShop(ctx, 'hvost', { telegramId: 777, name: 'Жюри' });
-    expect(demoPastPurchase(ctx, buyer.id, shop.id)).toBe(true);
-    expect(demoPastPurchase(ctx, buyer.id, shop.id)).toBe(false); // once
+    expect(demoPastPurchase(ctx, buyer.id, shop.id)).toBe('Royal Canin Urinary S/O, 2 кг');
+    expect(demoPastPurchase(ctx, buyer.id, shop.id)).toBeNull(); // once
     setContact(ctx, buyer.id, { email: 'jury@example.com' });
 
     const rc = productsOf(ctx.db, shop.id).find((p) => p.sku === 'RC-URI-2')!;
@@ -46,5 +46,30 @@ describe('DEMO_MODE jury path in the bot', () => {
     expect(sent.filter((s) => s.to === 'Жюри').at(-1)!.text).toMatch(/^Готово: списано 2\s990\s₽ сохранённой картой, чек отправлен на jury@example\.com\.\nМагазин уже видит заказ в кабинете: https:\/\/regulyar\.test\/shop\/demo$/);
     const after = dashboard(ctx, shop.id);
     expect(after.regularBuyers.some((b) => b.name === 'Жюри' && b.mandateStatus === 'active')).toBe(true);
+  });
+
+  it('a shop connected live without a token: test shop, editable storefront, past purchase on its first packed product', async () => {
+    const { ctx } = await seeded();
+    const { createShop, editProduct, deleteProduct, joinShop: join } = await import('../src/shops.ts');
+    const r = await createShop(ctx, { name: 'Кофейня', category: 'coffee', demoToken: true, rows: [{ Наименование: 'Фильтры, 100 шт', Цена: '290' }, { Наименование: 'Кофе в зёрнах, 1 кг', Цена: '1890' }] });
+    expect(r.shop.isTest).toBe(true);
+    expect(JSON.stringify(r)).not.toMatch(/mcpToken|v1:/);
+    const [filters, coffee] = ['Фильтры, 100 шт', 'Кофе в зёрнах, 1 кг'].map((t) => r.catalog!.products.find((p) => p.title === t)!);
+    expect(editProduct(ctx, r.shop.id, coffee.id, { title: 'Кофе свежей обжарки, 1 кг', price: 199000, packSize: { value: 1, unit: 'kg' } })).toMatchObject({ price: 199000, normalizedKey: coffee.normalizedKey });
+    expect(() => editProduct(ctx, r.shop.id, coffee.id, { price: 1.5 })).toThrow(/копеек/);
+    expect(deleteProduct(ctx, r.shop.id, filters.id)).toEqual({ ok: true, hidden: false });
+    const { buyer } = join(ctx, r.shop.inviteCode, { telegramId: 778, name: 'Гость' });
+    expect(demoPastPurchase(ctx, buyer.id, r.shop.id)).toBe('Кофе свежей обжарки, 1 кг');
+    expect(deleteProduct(ctx, r.shop.id, coffee.id)).toEqual({ ok: true, hidden: true }); // has history → hidden
+    expect(productsOf(ctx.db, r.shop.id)).toHaveLength(0);
+  });
+
+  it('AI offer text is cut to whole sentences and drops the question (the button asks it)', async () => {
+    const { shortAiText } = await import('../src/orders.ts');
+    const t = shortAiText('Корм у вас уходит примерно за месяц. Будем привозить заранее, пока ещё есть запас. Бюджет: до 3 000 ₽ за заказ и 6 000 ₽ в месяц. Создать поручение?');
+    expect(t).toBe('Корм у вас уходит примерно за месяц. Будем привозить заранее, пока ещё есть запас. Бюджет: до 3 000 ₽ за заказ и 6 000 ₽ в месяц.');
+    const cut = shortAiText('Первое предложение довольно длинное. ' + 'Второе. '.repeat(40), 60);
+    expect(cut.length).toBeLessThanOrEqual(60);
+    expect(cut).toMatch(/^Первое предложение довольно длинное\.( Второе\.)+$/);
   });
 });

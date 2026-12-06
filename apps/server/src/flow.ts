@@ -404,7 +404,7 @@ export async function processOrder(ctx: Ctx, o: OrderRow): Promise<OrderRow> {
   const shop = shopById(ctx.db, o.shopId)!;
   if (o.status === 'confirmed') {
     // DEMO_MODE: people trying the bot themselves do not wait for a shop owner's stock button
-    const demoAuto = ctx.config.demoMode && shop.isDemo && buyerById(ctx.db, o.buyerId)?.telegramId != null;
+    const demoAuto = ctx.config.demoMode && buyerById(ctx.db, o.buyerId)?.telegramId != null;
     if (shop.stockMode === 'auto' || demoAuto) {
       // ponytail: stub МойСклад adapter = our catalog's in_stock flags; real sync via its API/webhooks later
       if (o.items.some((i) => !productById(ctx.db, i.productId)?.inStock)) {

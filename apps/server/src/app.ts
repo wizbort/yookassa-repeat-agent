@@ -11,7 +11,7 @@ import { HttpError } from './errors.ts';
 import { mandateAction, orderAction, stockAnswer, type MandateCommand, type OrderAction } from './flow.ts';
 import { pollPayment } from './money.ts';
 import { checkout, monthToDate } from './orders.ts';
-import { buyerShops, createShop, dashboard, importCatalog, inviteUrl, joinShop, setContact, shopPublic } from './shops.ts';
+import { buyerShops, createShop, dashboard, deleteProduct, editProduct, importCatalog, inviteUrl, joinShop, setContact, shopPublic } from './shops.ts';
 
 type Body = Record<string, any>;
 type P = { id: string; command: string; code: string };
@@ -65,7 +65,7 @@ export function buildApp(ctx: Ctx): FastifyInstance {
   app.addHook('onRequest', async (req, reply) => {
     reply.header('access-control-allow-origin', '*');
     reply.header('access-control-allow-headers', 'content-type, authorization, x-telegram-init-data');
-    reply.header('access-control-allow-methods', 'GET,POST,PUT,OPTIONS');
+    reply.header('access-control-allow-methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
     if (req.method === 'OPTIONS') return reply.code(204).send();
   });
   app.setErrorHandler((err: Error & { status?: number; statusCode?: number }, _req, reply) => {
@@ -84,6 +84,7 @@ export function buildApp(ctx: Ctx): FastifyInstance {
       name: String(b.name ?? ''),
       category: b.category,
       token: typeof b.token === 'string' ? b.token : '',
+      demoToken: b.demoToken === true,
       stockMode: b.stockMode === 'manual' ? 'manual' : 'auto',
       ownerTelegramId: tg?.id ?? null,
       rows: Array.isArray(b.priceList) ? b.priceList : Array.isArray(b.rows) ? b.rows : undefined,
@@ -96,10 +97,18 @@ export function buildApp(ctx: Ctx): FastifyInstance {
     const shop = requireShopAdmin(ctx, req, req.params.id);
     return importCatalog(ctx, shop, { rows: Array.isArray(req.body?.rows) ? req.body.rows : undefined, csv: typeof req.body?.csv === 'string' ? req.body.csv : undefined });
   });
+  app.patch<{ Params: P & { pid: string }; Body: Body }>('/api/shops/:id/products/:pid', async (req) =>
+    editProduct(ctx, requireShopAdmin(ctx, req, req.params.id).id, req.params.pid, req.body ?? {}),
+  );
+  app.delete<{ Params: P & { pid: string } }>('/api/shops/:id/products/:pid', async (req) =>
+    deleteProduct(ctx, requireShopAdmin(ctx, req, req.params.id).id, req.params.pid),
+  );
   app.get<{ Params: P }>('/api/shops/:id/dashboard', async (req) => dashboard(ctx, requireShopAdmin(ctx, req, req.params.id).id));
-  app.get<{ Params: P; Querystring: { target?: string } }>('/api/shops/:id/qr', async (req, reply) => {
+  // Always PNG (?format=png accepted); ?download=1 makes the browser save it («Скачать QR»).
+  app.get<{ Params: P; Querystring: { target?: string; download?: string; format?: string } }>('/api/shops/:id/qr', async (req, reply) => {
     const s = need(shopById(ctx.db, req.params.id), 'Магазин');
-    const png = await QRCode.toBuffer(req.query.target === 'web' ? shopPublic(ctx, s).webUrl : inviteUrl(ctx, s), { width: 512, margin: 2 });
+    const png = await QRCode.toBuffer(req.query.target === 'web' ? shopPublic(ctx, s).webUrl : inviteUrl(ctx, s), { width: 1024, margin: 2 });
+    reply.header('content-disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="regulyar-qr-${s.inviteCode}.png"`);
     return reply.type('image/png').send(png);
   });
   app.post<{ Params: P; Body: Body }>('/api/orders/:id/stock', async (req) => {
@@ -114,7 +123,8 @@ export function buildApp(ctx: Ctx): FastifyInstance {
     const b = req.body ?? {};
     const tg = telegramUser(ctx, req) ?? (typeof b.telegramInitData === 'string' ? verifyInitData(b.telegramInitData, ctx.config.botToken) : null);
     const r = joinShop(ctx, req.params.code, { buyer: buyerFrom(ctx, req, false), telegramId: tg?.id ?? null, name: b.name ?? tg?.first_name, contact: b.contact ?? { email: b.email, phone: b.phone } });
-    const demoNote = demoPastPurchase(ctx, r.buyer.id, r.shop.id) ? 'Для демо добавлена одна прошлая покупка месяц назад — купите корм ещё раз, и агент предложит поручение.' : undefined;
+    const again = demoPastPurchase(ctx, r.buyer.id, r.shop.id);
+    const demoNote = again ? `Для демо месяц назад вы уже купили «${again}» — купите его ещё раз, и агент предложит поручение.` : undefined;
     return { ...r, demoNote };
   });
   const me = (req: FastifyRequest): Buyer => buyerFrom(ctx, req)!;

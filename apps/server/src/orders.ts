@@ -58,6 +58,17 @@ export function recordPurchase(ctx: Ctx, p: Omit<Purchase, 'id' | 'total'>): Pur
   return purchase;
 }
 
+/** The AI's offer text cut to whole sentences within ~200 chars; the question is the button. */
+export function shortAiText(text: string, max = 200) {
+  const sentences = text.replace(/\s*Создать поручение\?\s*$/, '').match(/[^.!?]+[.!?]+/g) ?? [text];
+  let out = '';
+  for (const s of sentences) {
+    if ((out + s).trim().length > max && out) break;
+    out += s;
+  }
+  return out.trim().slice(0, max + 40);
+}
+
 /** From the 2nd restock of a product key: propose a mandate for that key (core rule 2). */
 export async function maybeOffer(ctx: Ctx, buyerId: string, shopId: string, demoIntro?: string): Promise<MandateRow | null> {
   const purchases = purchasesOf(ctx.db, buyerId, shopId);
@@ -73,13 +84,17 @@ export async function maybeOffer(ctx: Ctx, buyerId: string, shopId: string, demo
     const items = last.items.filter((i) => productById(ctx.db, i.productId)?.normalizedKey === key).map(({ productId, qty }) => ({ productId, qty }));
     const offer = buildOffer(estimate, items, products);
     const title = productById(ctx.db, items[0].productId)!.title;
-    const { result: text, source } = await ctx.ports.ai.explainOffer({
-      productTitle: title,
-      intervalDays: offer.intervalDays,
-      budgetPerOrder: offer.budgetPerOrder,
-      budgetPerMonth: offer.budgetPerMonth,
-      basedOn: estimate.basedOn,
-    });
+    // the LLM gets AI_OFFER_TIMEOUT_MS (default 12 s; measured ~7 s live); slower or failed → the deterministic text
+    const { result: text, source } = await Promise.race([
+      ctx.ports.ai.explainOffer({
+        productTitle: title,
+        intervalDays: offer.intervalDays,
+        budgetPerOrder: offer.budgetPerOrder,
+        budgetPerMonth: offer.budgetPerMonth,
+        basedOn: estimate.basedOn,
+      }),
+      new Promise<{ result: string; source: 'fallback' }>((r) => setTimeout(() => r({ result: offer.explanation, source: 'fallback' }), Number(process.env.AI_OFFER_TIMEOUT_MS) || 12_000).unref()),
+    ]);
     const mandate: MandateRow = {
       id: newId(),
       shopId,
@@ -112,7 +127,7 @@ export async function maybeOffer(ctx: Ctx, buyerId: string, shopId: string, demo
       await tellBuyer(
         ctx,
         buyer,
-        `${demoIntro}\n«${title}» вы берёте примерно раз в ${duration(offer.intervalDays)} — Регуляр предлагает поручение.\n` +
+        `${demoIntro}\n${source === 'llm' ? shortAiText(text) : `«${title}» вы берёте примерно раз в ${duration(offer.intervalDays)} — Регуляр предлагает поручение.`}\n` +
           `Поручение — разрешение привозить, когда заканчивается, в пределах бюджета (до ${rub(offer.budgetPerOrder)} за раз). Без вашего «да» ничего не спишется. Шаг 2 из 3.`,
         [[{ text: 'Создать поручение', data: `m:${mandate.id}:accept` }]],
         { shopId },
@@ -136,7 +151,7 @@ export async function checkout(ctx: Ctx, buyer: Buyer, input: { shopId: string; 
   if (!Array.isArray(input.items) || !input.items.length || input.items.length > 50) throw new HttpError(400, 'Корзина пуста');
   const items: LineItem[] = input.items.map((i: { productId?: unknown; qty?: unknown }) => {
     const p = typeof i?.productId === 'string' ? productById(ctx.db, i.productId) : undefined;
-    if (!p || p.shopId !== input.shopId) throw new HttpError(400, 'Товар не найден');
+    if (!p || p.shopId !== input.shopId || p.hidden) throw new HttpError(400, 'Товар не найден');
     if (!p.inStock) throw new HttpError(409, `«${p.title}» нет в наличии`);
     if (!Number.isInteger(i.qty) || (i.qty as number) < 1 || (i.qty as number) > 99) throw new HttpError(400, 'Количество: от 1 до 99');
     return { productId: p.id, qty: i.qty as number, price: p.price };
@@ -186,7 +201,7 @@ export async function settlePaid(ctx: Ctx, order: OrderRow, pay: { id: string; p
   logEvent(ctx, 'agent', 'payment.succeeded', order.mandateId ? `Списано ${rub(order.total)} по сохранённому способу оплаты с чеком 54-ФЗ` : `Оплачено ${rub(order.total)} (${buyer.name}), способ оплаты сохранён`, { amount: order.total }, refs);
   if (order.mandateId) planAfterDelivery(ctx, mandateById(ctx.db, order.mandateId)!, order);
   const to = 'email' in buyer.contact ? buyer.contact.email : '+' + buyer.contact.phone;
-  const demo = ctx.config.demoMode && shop.isDemo;
+  const demo = ctx.config.demoMode;
   if (order.mandateId)
     await tellBuyer(
       ctx,

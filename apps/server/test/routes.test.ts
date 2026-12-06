@@ -62,7 +62,7 @@ describe('API', () => {
     }
     const inbox = (await call('GET', '/api/buyers/me/inbox', undefined, t)).body;
     const offer = inbox.find((m: any) => /Создать поручение/.test(JSON.stringify(m.buttons)));
-    expect(offer.text).toMatch(/Создать поручение\?/);
+    expect(offer.text).toMatch(/Поручение — разрешение.*Шаг 2 из 3/); // DEMO_MODE guided text, any shop
     const accept = offer.buttons.flat().find((b: any) => b.text === 'Создать поручение');
     const acted = await call('POST', '/api/actions', { data: accept.data }, t);
     expect(acted.body.message).toMatch(/Поручение создано/);

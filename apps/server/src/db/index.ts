@@ -143,6 +143,8 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX events_at ON events (at);
   `,
+  // a deleted product that is referenced by history stays, hidden from the storefront
+  `ALTER TABLE products ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export type Db = ReturnType<typeof openDb>;
