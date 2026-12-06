@@ -48,6 +48,9 @@ describe('API', () => {
     const joined = await call('POST', `/api/join/${shop.shop.inviteCode}`, { name: 'Пётр', contact: { email: 'petr@example.com' } });
     const t = joined.body.token;
     expect((await call('GET', '/api/buyers/me/shops', undefined, t)).body).toHaveLength(1);
+    expect((await call('GET', '/api/buyers/me/shops', undefined, t)).body[0].inviteCode).toBe(shop.shop.inviteCode);
+    const noContact = (await call('POST', `/api/join/${shop.shop.inviteCode}`, { name: 'Без контакта' })).body.token;
+    expect((await call('GET', '/api/buyers/me/shops', undefined, noContact)).body).toEqual([]);
     expect((await call('GET', '/api/buyers/me/shops')).status).toBe(401);
 
     const coffee = shop.catalog.products.find((p: any) => p.sku === 'C-1');

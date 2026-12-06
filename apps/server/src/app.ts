@@ -12,7 +12,7 @@ import { HttpError } from './errors.ts';
 import { mandateAction, orderAction, stockAnswer, type MandateCommand, type OrderAction } from './flow.ts';
 import { pollPayment } from './money.ts';
 import { checkout, monthToDate } from './orders.ts';
-import { buyerShops, createShop, dashboard, deleteProduct, demoStep1Text, editProduct, importCatalog, inviteUrl, joinShop, setContact, shopPublic } from './shops.ts';
+import { buyerShops, createShop, hasContact, dashboard, deleteProduct, demoStep1Text, editProduct, importCatalog, inviteUrl, joinShop, setContact, shopPublic } from './shops.ts';
 
 type Body = Record<string, any>;
 type P = { id: string; command: string; code: string };
@@ -139,7 +139,11 @@ export function buildApp(ctx: Ctx): FastifyInstance {
   const me = (req: FastifyRequest): Buyer => buyerFrom(ctx, req)!;
   app.get('/api/buyers/me', async (req) => me(req));
   app.post<{ Body: Body }>('/api/buyers/me/contact', async (req) => setContact(ctx, me(req).id, req.body?.contact ?? req.body ?? {}));
-  app.get('/api/buyers/me/shops', async (req) => buyerShops(ctx, me(req).id));
+  // No contact yet → empty: the web shows its join form (name + email) before the storefront.
+  app.get('/api/buyers/me/shops', async (req) => {
+    const b = me(req);
+    return hasContact(b) ? buyerShops(ctx, b.id) : [];
+  });
   app.get('/api/buyers/me/mandates', async (req) =>
     many<MandateRow>(ctx.db, `SELECT * FROM mandates WHERE buyer_id = ? AND status != 'cancelled' ORDER BY created_at DESC`, me(req).id).map((m) => mandateView(ctx, m)),
   );
