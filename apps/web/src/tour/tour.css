@@ -1,14 +1,19 @@
 /* Demo tour: soft dim with a violet ring on the real element, a small popover beside it. */
-.tour-ring { position: fixed; z-index: 90; border-radius: 14px; pointer-events: none; box-shadow: 0 0 0 2px var(--primary), 0 0 0 6px color-mix(in srgb, var(--primary) 25%, transparent), 0 0 0 9999px rgba(21, 18, 43, 0.42); transition: top 0.2s var(--ease), left 0.2s var(--ease), width 0.2s var(--ease), height 0.2s var(--ease); }
+.tour-ring { position: fixed; top: 0; left: 0; z-index: 90; border-radius: 14px; pointer-events: none; will-change: transform; box-shadow: 0 0 0 2px var(--primary), 0 0 0 6px color-mix(in srgb, var(--primary) 25%, transparent), 0 0 0 9999px rgba(21, 18, 43, 0.42); }
 .tour-dim { position: fixed; inset: 0; z-index: 90; background: rgba(21, 18, 43, 0.42); pointer-events: none; }
-.tour-pop { position: fixed; z-index: 95; width: 380px; overflow-y: auto; padding: 16px 20px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 24px 64px -24px rgba(21, 18, 43, 0.55); animation: pop 0.2s var(--ease) both; transition: top 0.25s var(--ease), left 0.25s var(--ease); }
+.tour-pop { position: fixed; top: 0; left: 0; z-index: 95; width: 380px; will-change: transform; pointer-events: none; }
+/* the card: fades/slides in once ring and card are placed; position comes from the wrapper's transform */
+.tour-card { position: relative; padding: 16px 20px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 24px 64px -24px rgba(21, 18, 43, 0.55); opacity: 0; transform: translateY(6px); transition: opacity 0.12s linear, transform 0.12s linear; pointer-events: none; }
+.tour-card.in { opacity: 1; transform: none; transition: opacity 0.15s ease-out, transform 0.15s ease-out; pointer-events: auto; }
+.tour-arrow.off { display: none; }
+@media (prefers-reduced-motion: reduce) { .tour-card, .tour-card.in { transition: none; transform: none; } }
 .tour-progress { height: 4px; margin: -4px 0 12px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
 .tour-progress i { display: block; height: 100%; background: var(--primary); border-radius: 2px; transition: width 0.3s var(--ease); }
 .tour-count { font-size: 14px; font-weight: 700; color: var(--text-2); }
 .tour-x { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: none; color: var(--text-2); cursor: pointer; }
 .tour-x:hover { background: var(--surface-2); }
 .tour-pop h2 { margin-top: 4px; font-size: 20px; }
-.tour-pop > p { margin-top: 8px; font-size: 15px; line-height: 1.45; color: var(--text); }
+.tour-card > p { margin-top: 8px; font-size: 15px; line-height: 1.45; color: var(--text); }
 .tour-pop .tour-hint { font-size: 14px; color: var(--text-2); }
 .tour-wait { font-size: 14px; color: var(--link); font-weight: 600; }
 .tour-err { font-size: 14px; color: var(--bad); }
@@ -17,7 +22,7 @@
 .tour-fab { position: fixed; right: 20px; bottom: 20px; z-index: 80; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: var(--ink); color: var(--white); font-size: 14px; font-weight: 700; cursor: pointer; box-shadow: 0 12px 32px -12px rgba(21, 18, 43, 0.5); }
 .tour-fab:hover { background: #2a2940; }
 @media (max-width: 600px) {
-  .tour-pop { left: 8px !important; right: 8px; width: auto; top: auto !important; bottom: 8px; }
+  .tour-pop { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto !important; transform: none !important; }
   .tour-fab { bottom: 80px; right: 12px; }
 }
 
@@ -42,7 +47,6 @@
 }
 
 /* arrow pointing at the spotlight */
-.tour-pop { overflow: visible; }
 .tour-arrow { position: absolute; width: 14px; height: 14px; background: var(--surface); border: 1px solid var(--line); transform: rotate(45deg); }
 .tour-arrow.below { top: -8px; margin-left: -7px; border-right: 0; border-bottom: 0; }
 .tour-arrow.above { bottom: -8px; margin-left: -7px; border-left: 0; border-top: 0; }

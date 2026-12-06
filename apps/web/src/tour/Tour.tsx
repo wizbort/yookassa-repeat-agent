@@ -267,6 +267,31 @@ const STEPS: Step[] = [
   { title: 'Готово. Теперь попробуйте сами', text: 'Подключите свой магазин или откройте бота покупателем в Telegram.', final: true },
 ];
 
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Resolves once the element stops moving (the smooth scroll ended): 2 still frames after it moved, 4 if it never did; cap 600 ms. */
+function settled(el: Element) {
+  return new Promise<void>((done) => {
+    const cap = setTimeout(done, 600);
+    let last = NaN;
+    let still = 0;
+    let moved = false;
+    const f = () => {
+      const y = el.getBoundingClientRect().top;
+      if (y === last) still++;
+      else {
+        if (!Number.isNaN(last)) moved = true;
+        still = 0;
+      }
+      last = y;
+      if (still >= (moved ? 2 : 4)) {
+        clearTimeout(cap);
+        done();
+      } else requestAnimationFrame(f);
+    };
+    requestAnimationFrame(f);
+  });
+}
+
 // ---------- popover placement ----------
 type Box = { top: number; left: number; width: number; height: number };
 type Side = 'below' | 'above' | 'right' | 'left';
@@ -274,11 +299,11 @@ const GAP = 12;
 const EDGE = 16;
 const EDGE_Y = 8;
 /** A floating card anchored above/below the spotlight (beside it if neither fits), with an arrow; the page never moves. */
-function place(ring: Box | null, h: number, next: DOMRect | null) {
+function place(ring: Box | null, h: number, next: DOMRect | null, keep?: Side | null) {
   const W = Math.min(380, innerWidth - EDGE * 2);
   const clampX = (x: number) => Math.max(EDGE, Math.min(x, innerWidth - W - EDGE));
   const clampY = (y: number) => Math.max(EDGE_Y, Math.min(y, innerHeight - h - EDGE_Y));
-  if (!ring) return { pop: { top: clampY(innerHeight / 2 - h / 2), left: clampX(innerWidth / 2 - W / 2) }, arrow: null };
+  if (!ring) return { pop: { top: clampY(innerHeight / 2 - h / 2), left: clampX(innerWidth / 2 - W / 2), width: W }, arrow: null };
   const bottom = ring.top + ring.height;
   const right = ring.left + ring.width;
   const room: Record<Side, number> = {
@@ -296,7 +321,8 @@ function place(ring: Box | null, h: number, next: DOMRect | null) {
   const covers = (p: { left: number; top: number }) =>
     !!next && !(p.left + W <= next.left || next.right <= p.left || p.top + h <= next.top || next.bottom <= p.top);
   // Prefer below; never over the element the tour clicks next; else any side that fits; else the roomier of above/below.
-  const order: Side[] = ['below', 'above', 'right', 'left'];
+  // Keep the side the card already has while it still fits: no flip when the card grows (busy text, errors).
+  const order: Side[] = keep ? [keep, ...(['below', 'above', 'right', 'left'] as Side[]).filter((x) => x !== keep)] : ['below', 'above', 'right', 'left'];
   const side =
     order.find((s) => room[s] >= 0 && !covers(at(s))) ??
     order.find((s) => room[s] >= 0) ??
@@ -313,13 +339,24 @@ function place(ring: Box | null, h: number, next: DOMRect | null) {
 /** hideButton: the start card has its own «Начать тур». */
 export function Tour({ hideButton = false }: { hideButton?: boolean }) {
   const [st, setSt] = useState(readState);
-  const [rect, setRect] = useState<DOMRect | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [slow, setSlow] = useState(false);
+  /** Card visible (fades out while the page scrolls to the next target). */
+  const [shown, setShown] = useState(false);
+  /** The step the card is showing: switches to the new step only once the old card has faded out. */
+  const [vi, setVi] = useState(st.i);
   const popRef = useRef<HTMLDivElement>(null);
-  const [popH, setPopH] = useState(260);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const ringRef = useRef<HTMLDivElement>(null);
+  const dimRef = useRef<HTMLDivElement>(null);
+  const arrowRef = useRef<HTMLElement>(null);
+  /** The element ring and card are glued to; switched only once the card is faded out. */
+  const anchor = useRef<Element | null>(null);
+  /** The «next» selector that belongs to the anchor's step (switched together with the anchor). */
+  const anchorNext = useRef<string | undefined>(undefined);
+  const side = useRef<Side | null>(null);
   const step = STEPS[st.i];
   const entered = useRef(-1);
 
@@ -329,50 +366,106 @@ export function Tour({ hideButton = false }: { hideButton?: boolean }) {
     return () => removeEventListener(TOUR_EVENT, on);
   }, []);
 
-  // Enter a step: route, before-hook, then wait for its target.
+  // Enter a step: fade the card out → route/before → scroll the target in and wait for the scroll to end → fade in.
   useEffect(() => {
     if (!st.active || !step || entered.current === st.i) return;
-    entered.current = st.i;
+    const me = (entered.current = st.i);
+    const live = () => entered.current === me;
     setErr(null);
     setReady(false);
+    setShown(false);
     (async () => {
+      const fadeOut = () => sleep(reduced() ? 0 : 120);
+      const faded = fadeOut();
       try {
         await step.before?.(ctx());
         const path = step.path?.(ctx());
         if (step.path && !path) throw new Error('Не нашли демо-магазин этого тура — начните тур заново');
         if (path && location.pathname !== decodeURIComponent(path)) navigate(path);
-        if (step.target) (await waitFor(step.target, step.pending ? 20000 : 10000)).scrollIntoView({ block: 'center', behavior: 'smooth' });
-        setReady(true);
+        if (step.target) {
+          let el = document.querySelector(step.target);
+          if (!el) {
+            // Long wait (AI, a new page): show the card meanwhile — at the progress block, or centred.
+            await faded;
+            if (!live()) return;
+            anchor.current = step.pending ? document.querySelector(step.pending) : null;
+            side.current = null;
+            anchorNext.current = step.next;
+            setVi(me);
+            setShown(true);
+            el = await waitFor(step.target, step.pending ? 20000 : 10000);
+            if (!live()) return;
+            setShown(false);
+            await fadeOut();
+          }
+          await faded;
+          if (!live()) return;
+          anchor.current = el;
+          side.current = null;
+          anchorNext.current = step.next;
+          setVi(me);
+          el.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' });
+          await settled(el);
+        } else {
+          await faded;
+          anchor.current = null;
+          anchorNext.current = undefined;
+          setVi(me);
+        }
       } catch (e) {
-        setErr((e as Error).message);
-        setReady(true);
+        if (live()) setErr((e as Error).message);
+        setVi(me);
       }
+      if (!live()) return;
+      setReady(true);
+      setShown(true);
     })();
   }, [st, step]);
 
-  useLayoutEffect(() => {
-    if (popRef.current && popRef.current.offsetHeight !== popH) setPopH(popRef.current.offsetHeight);
-  });
-
-  // Follow the highlighted element while the page moves.
+  // Ring and card glued to the anchor in the same frame: transforms only, no transitions on position.
   useLayoutEffect(() => {
     if (!st.active) return;
     let raf = 0;
-    const measure = () => {
-      const el = (step?.target && document.querySelector(step.target)) || (step?.pending && document.querySelector(step.pending));
-      const r = el ? (el as HTMLElement).getBoundingClientRect() : null;
-      setRect((old) => (old && r && old.x === r.x && old.y === r.y && old.width === r.width && old.height === r.height ? old : r));
+    const frame = () => {
+      const pop = popRef.current;
+      const card = cardRef.current;
+      const ringEl = ringRef.current;
+      const dim = dimRef.current;
+      const arrowEl = arrowRef.current;
+      if (!pop || !card || !ringEl || !dim) return;
+      const el = anchor.current;
+      if (el && !el.isConnected) return; // the page is replacing it: hold ring and card still until the next anchor
+      const r = el ? el.getBoundingClientRect() : null;
+      const pad = 8;
+      const ring = r && r.width + r.height > 0 ? { top: r.top - pad, left: r.left - pad, width: r.width + pad * 2, height: r.height + pad * 2 } : null;
+      ringEl.style.display = ring ? '' : 'none';
+      dim.style.display = ring ? 'none' : '';
+      if (ring) {
+        ringEl.style.transform = `translate3d(${ring.left}px, ${ring.top}px, 0)`;
+        ringEl.style.width = `${ring.width}px`;
+        ringEl.style.height = `${ring.height}px`;
+      }
+      const next = anchorNext.current ? document.querySelector(anchorNext.current)?.getBoundingClientRect() ?? null : null;
+      const { pop: at, arrow } = place(ring, card.offsetHeight, next, card.classList.contains('in') ? side.current : null);
+      side.current = arrow?.side ?? null;
+      pop.style.transform = `translate3d(${at.left}px, ${at.top}px, 0)`;
+      pop.style.width = `${at.width}px`;
+      if (arrowEl) {
+        arrowEl.className = arrow ? `tour-arrow ${arrow.side}` : 'tour-arrow off';
+        arrowEl.style.left = arrow && 'left' in arrow.style ? `${arrow.style.left}px` : '';
+        arrowEl.style.top = arrow && 'top' in arrow.style ? `${arrow.style.top}px` : '';
+      }
     };
     const tick = () => {
-      measure();
+      frame();
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     // rAF stops in a background tab or hidden window; keep the spotlight right when it comes back.
-    const slow = setInterval(measure, 300);
+    const bg = setInterval(frame, 300);
     return () => {
       cancelAnimationFrame(raf);
-      clearInterval(slow);
+      clearInterval(bg);
     };
   }, [st.active, step]);
 
@@ -402,32 +495,31 @@ export function Tour({ hideButton = false }: { hideButton?: boolean }) {
     }
   };
 
-  const pad = 8;
-  const ring = rect && { top: rect.top - pad, left: rect.left - pad, width: rect.width + pad * 2, height: rect.height + pad * 2 };
-  const nextEl = step.next ? document.querySelector(step.next) : null;
-  const { pop, arrow } = place(ring, popH, nextEl?.getBoundingClientRect() ?? null);
-  const waiting = !ready && !err;
+  const vs = STEPS[vi] ?? step;
+  const waiting = !ready && !err && vi === st.i;
 
   return (
     <>
-      {ring ? <div className="tour-ring" style={ring} aria-hidden /> : <div className="tour-dim" aria-hidden />}
-      <div className="tour-pop" ref={popRef} style={{ ...pop, maxHeight: innerHeight - 32 }} role="dialog" aria-label={`Тур: ${step.title}`}>
-        {arrow && <i className={`tour-arrow ${arrow.side}`} style={arrow.style} aria-hidden />}
+      <div className="tour-dim" ref={dimRef} aria-hidden />
+      <div className="tour-ring" ref={ringRef} style={{ display: 'none' }} aria-hidden />
+      <div className="tour-pop" ref={popRef} role="dialog" aria-label={`Тур: ${vs.title}`}>
+        <div className={`tour-card${shown ? ' in' : ''}`} ref={cardRef} style={{ maxHeight: innerHeight - 32 }}>
+        <i className="tour-arrow off" ref={arrowRef} aria-hidden />
         <div className="tour-progress" aria-hidden>
-          <i style={{ width: `${((st.i + 1) / STEPS.length) * 100}%` }} />
+          <i style={{ width: `${((vi + 1) / STEPS.length) * 100}%` }} />
         </div>
         <button className="tour-x" onClick={exit} aria-label="Выйти из тура">
           <Icon name="x" size={18} />
         </button>
-        <h2>{waiting ? (step.pending ? 'ИИ разбирает прайс…' : 'Ждём страницу…') : typo(step.title)}</h2>
-        <p>{waiting ? (step.pending ? typo('Несколько секунд — как только витрина будет готова, покажем результат.') : '') : typo(step.text)}</p>
+        <h2>{waiting ? (vs.pending ? 'ИИ разбирает прайс…' : 'Ждём страницу…') : typo(vs.title)}</h2>
+        <p>{waiting ? (vs.pending ? typo('Несколько секунд — как только витрина будет готова, покажем результат.') : '') : typo(vs.text)}</p>
         {err && <p className="tour-err">{err}</p>}
-        {(err || slow) && !step.final && (
+        {(err || slow) && !vs.final && (
           <button className="linkbtn" onClick={() => go(st.i + 1)}>
             Пропустить шаг
           </button>
         )}
-        {step.final ? (
+        {vs.final ? (
           <div className="tour-final">
             <button
               className="btn"
@@ -453,7 +545,7 @@ export function Tour({ hideButton = false }: { hideButton?: boolean }) {
             <p className="tour-hint">{typo('Нажмите на подсвеченное — или «Далее», и тур сделает сам.')}</p>
             <div className="tour-actions">
               <span className="tour-count">
-                {st.i + 1} / {STEPS.length}
+                {vi + 1} / {STEPS.length}
               </span>
               <button className="btn secondary sm" onClick={() => go(Math.max(0, st.i - 1))} disabled={st.i === 0 || busy}>
                 Назад
@@ -464,6 +556,7 @@ export function Tour({ hideButton = false }: { hideButton?: boolean }) {
             </div>
           </>
         )}
+        </div>
       </div>
     </>
   );
