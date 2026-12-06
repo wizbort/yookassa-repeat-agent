@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { api, auth, isMock, type CatalogResult, type Product, type RawRow, type ShopCategory, type ShopPublic } from '../api';
+import { api, auth, isMock, type CatalogResult, type ProductPatch, type Product, type RawRow, type ShopCategory, type ShopPublic } from '../api';
 import { pack, plural, rub, typo } from '../format';
 import { Icon, Link, Logo, Tag, toast } from '../ui';
 import { SAMPLE_ROWS, SAMPLE_WATER, parsePriceList } from './priceList';
 import { rememberTourShop, tourActive } from '../tour/Tour';
+import { ProductImage } from '../productArt';
 import './cabinet.css';
 
 const CATEGORIES: [ShopCategory, string][] = [
@@ -226,7 +227,7 @@ export default function Onboarding() {
 /** AI result per row as tags; title, price and stock edited in place and saved on blur. */
 function EditableCatalog({ shopId, initial, flagged }: { shopId: string; initial: Product[]; flagged: Set<string> }) {
   const [items, setItems] = useState(initial);
-  const save = async (p: Product, patch: Partial<Pick<Product, 'title' | 'price' | 'inStock'>>) => {
+  const save = async (p: Product, patch: ProductPatch) => {
     const before = items;
     setItems((l) => l.map((x) => (x.id === p.id ? { ...x, ...patch } : x)));
     try {
@@ -240,6 +241,15 @@ function EditableCatalog({ shopId, initial, flagged }: { shopId: string; initial
   const withSource = (p: Product) => !!(p as Product & { sourceTitle?: string | null }).sourceTitle;
   const showRow = (items.find(withSource) ?? items[0])?.id;
   const editRow = (items.find((p) => !p.packSize && p.id !== showRow) ?? items[items.length - 1])?.id;
+  // ponytail: window.prompt is enough for an optional URL; a proper field if shops use it a lot.
+  const askPhoto = (p: Product) => {
+    const cur = (p as Product & { imageUrl?: string | null }).imageUrl ?? '';
+    const v = window.prompt('Ссылка на фото товара (https://…). Пусто — картинка категории.', cur);
+    if (v === null) return;
+    const url = v.trim();
+    if (url && !/^https?:\/\/\S+$/i.test(url)) return toast('Нужна ссылка вида https://…');
+    if (url !== cur) save(p, { imageUrl: url || null });
+  };
   const remove = async (p: Product) => {
     const before = items;
     setItems((l) => l.filter((x) => x.id !== p.id));
@@ -255,6 +265,7 @@ function EditableCatalog({ shopId, initial, flagged }: { shopId: string; initial
     <ul className="edit-list" aria-label="Товары витрины">
       {items.map((p) => (
         <li key={p.id} data-tour={p.id === showRow ? 'edit-row' : undefined} className={`${p.inStock ? '' : 'off'} ${flagged.has(p.id) ? 'flag' : ''}`}>
+          <ProductImage p={p} size={56} />
           <div className="edit-main">
             <input
               className="edit-title"
@@ -271,6 +282,9 @@ function EditableCatalog({ shopId, initial, flagged }: { shopId: string; initial
               <Tag kind="ok" icon="receipt">
                 {receiptLabel(p)}
               </Tag>
+              <button type="button" className="linkbtn edit-photo" onClick={() => askPhoto(p)}>
+                Фото
+              </button>
             </div>
           </div>
           <label className="edit-price">

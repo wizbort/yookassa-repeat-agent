@@ -21,6 +21,7 @@ import {
   useLoad,
   type IconName,
 } from "../ui";
+import { ProductImage } from "../productArt";
 import { Inbox } from "./Inbox";
 import { MandateCard, Stepper } from "./MandateCard";
 import "./storefront.css";
@@ -506,9 +507,9 @@ function Catalog({
       <ul className="products">
         {shown.map((p) => (
           <li key={p.id} className={p.inStock ? "" : "out"} data-tour={p.id === hit?.id ? "product-hit" : undefined}>
-            <span className="pack num" aria-hidden>
-              {pack(p.packSize) || "1 шт"}
-            </span>
+            <ProductImage p={p} size={68}>
+              <span className="pack num">{pack(p.packSize) || "1 шт"}</span>
+            </ProductImage>
             <div className="product-main">
               <span className="product-title">{p.title}</span>
               <span className="muted small">
@@ -619,6 +620,7 @@ function Cart(props: {
         <ul className="cart-lines">
           {lines.map((p) => (
             <li key={p.id}>
+              <ProductImage p={p} size={44} />
               <span>{p.title}</span>
               <Stepper
                 value={cart[p.id]}

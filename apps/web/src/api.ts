@@ -16,6 +16,8 @@ import type {
 } from '@regulyar/core';
 import { tg } from './telegram';
 
+/** imageUrl: price-list column «Фото»/«Изображение»/«image» (http(s) URL), stored by the server. */
+export type ProductPatch = Partial<Pick<Product, 'title' | 'price' | 'inStock'>> & { imageUrl?: string | null };
 export type { Buyer, EventLog, Id, IsoDate, Kopecks, Mandate, Order, PackSize, Product, Shop, ShopCategory };
 
 /** Shop as the API returns it: the YooKassa token never leaves the server. */
@@ -220,7 +222,7 @@ export interface Api {
   uploadCatalog(shopId: Id, rows: RawRow[]): Promise<CatalogResult>;
   getDashboard(shopId: Id): Promise<Dashboard>;
   /** Shop edits the AI-built storefront: title, price (kopecks), in stock. */
-  updateProduct(shopId: Id, productId: Id, patch: Partial<Pick<Product, 'title' | 'price' | 'inStock'>>): Promise<Product>;
+  updateProduct(shopId: Id, productId: Id, patch: ProductPatch): Promise<Product>;
   /** hidden: true when purchases or mandates still refer to it (removed from the storefront, kept in history). */
   deleteProduct(shopId: Id, productId: Id): Promise<{ ok: true; hidden?: boolean }>;
   confirmStock(shopId: Id, orderId: Id): Promise<Order>;

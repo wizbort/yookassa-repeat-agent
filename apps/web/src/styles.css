@@ -216,3 +216,9 @@ td.r, th.r { text-align: right; padding-right: 0; }
 .toaster { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 60; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 .toast-item { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 12px; background: var(--ink); color: var(--white); font-size: 14px; font-weight: 600; box-shadow: 0 12px 32px -12px rgba(21, 18, 43, 0.45); animation: pop 0.2s var(--ease) both; }
 .toast-item svg { color: #8ee0bd; }
+
+/* product picture: imageUrl or our category illustration */
+.pimg { position: relative; display: block; flex: none; overflow: hidden; border-radius: 12px; background: var(--primary-soft); }
+.pimg > img, .pimg > svg { display: block; width: 100%; height: 100%; }
+.pimg > img { object-fit: cover; background: var(--surface-2); }
+.pimg:has(.pack) > svg { padding: 0 6px 14px; }
