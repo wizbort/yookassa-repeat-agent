@@ -136,7 +136,12 @@ export interface Dashboard {
   upcomingOrders: OrderView[];
   /** Next 30 days, one point per day. */
   forecast: { date: IsoDate; revenue: Kopecks; orders: number }[];
+  /** Planned mandate revenue: 30 days plus each active mandate's next order just past them. */
   forecastRevenue: Kopecks;
+  /** Orders counted in forecastRevenue (server ecffcdf+). */
+  forecastOrders?: number;
+  /** Next order of each active mandate, sorted by date (server ecffcdf+). */
+  nextMandateOrders?: { mandateId: Id; buyerName: string; date: IsoDate; total: Kopecks; products: string | string[] }[];
   /** Units needed by product over 30 days, for purchasing. */
   forecastDemand: { title: string; qty: number; unit: string; packs?: number; revenue?: Kopecks; inStock?: number }[];
   /** Upsell for shops without automatic stock: orders lost because stock was not confirmed in time. */

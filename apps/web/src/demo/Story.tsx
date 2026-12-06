@@ -178,7 +178,7 @@ function ForShop() {
         </div>
         <div className="pv-big">
           <b className="num">{d ? rub(d.forecastRevenue) : '—'}</b>
-          <span>{typo('выручка по поручениям на 30 дней')}</span>
+          <span>{typo('выручка по поручениям, известна заранее')}</span>
         </div>
         <svg className="pv-chart" viewBox="0 0 300 80" aria-hidden>
           <path d="M0 78 H40 V70 H72 V30 H250 V8 H300" fill="none" stroke="var(--primary)" strokeWidth="3" />

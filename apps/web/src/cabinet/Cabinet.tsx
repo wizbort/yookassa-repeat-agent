@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ApiError, api, auth, isMock, withDemoFallback, type Dashboard, type OrderView } from '../api';
-import { date, dateTime, days, rub } from '../format';
+import { date, dateTime, days, plural, rub } from '../format';
 import { ErrorBox, Icon, Link, Logo, Skeleton, Tag, useLoad, type IconName, type TagKind } from '../ui';
 import { InviteCard } from './InviteCard';
 import './cabinet.css';
@@ -112,6 +112,8 @@ function CabinetView({ shopId, demo, onUnauthorized }: { shopId: string; demo: b
     );
   const d = dash.data;
   const withMandate = d.regularBuyers.filter((b) => b.mandateStatus === 'active').length;
+  const ahead = d.forecastOrders ?? d.forecast.reduce((s, f) => s + f.orders, 0);
+  const next = d.nextMandateOrders?.[0];
 
   return (
     <div className="cab">
@@ -167,9 +169,12 @@ function CabinetView({ shopId, demo, onUnauthorized }: { shopId: string; demo: b
             <small className="muted">ещё {d.regularBuyers.length - withMandate} с регулярным спросом</small>
           </div>
           <div>
-            <span>Выручка по поручениям, 30 дней</span>
+            <span>Выручка по поручениям</span>
             <b className="num">{rub(d.forecastRevenue)}</b>
-            <small className="muted">{d.forecast.reduce((s, f) => s + f.orders, 0)} заказов впереди</small>
+            <small className="muted">
+              {ahead} {plural(ahead, 'заказ', 'заказа', 'заказов')} впереди
+              {next && ` · ближайший ${date(next.date)}`}
+            </small>
           </div>
           <div className={d.pendingStock.length ? 'attn' : ''}>
             <span>Ждут подтверждения наличия</span>
@@ -215,6 +220,11 @@ function CabinetView({ shopId, demo, onUnauthorized }: { shopId: string; demo: b
               <span className="muted">нарастающим итогом, 30 дней</span>
             </div>
             <ForecastChart data={d.forecast} />
+            {next && !d.forecast.some((f) => f.revenue > 0) && (
+              <p className="small">
+                В ближайшие 30 дней списаний нет. Следующее — {date(next.date)}, {rub(next.total)} ({next.buyerName}).
+              </p>
+            )}
             <p className="muted small">Поручения известны заранее, поэтому прогноз — сумма запланированных заказов, а не догадка.</p>
           </section>
           <section className="panel">
