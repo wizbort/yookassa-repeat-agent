@@ -93,15 +93,25 @@ export async function mandateAction(
     const after = mandateById(ctx.db, id)!;
     if (action === 'accept') {
       logEvent(ctx, 'buyer', 'mandate.accepted', `Поручение создано (${buyer.name}): до ${rub(after.budgetPerOrder)} за раз, до ${rub(after.budgetPerMonth)} в месяц`, {}, r);
-      await tellBuyer(
-        ctx,
-        buyer,
-        `Поручение создано: до ${rub(after.budgetPerOrder)} за раз, до ${rub(after.budgetPerMonth)} в месяц. Следующая доставка — около ${ruDate(after.nextOrderAt!)}; ` +
-          `за ${REMINDER_LEAD_DAYS} дня спросим «как запасы?». Без вашего «Подтверждаю» не списываем.` +
-          (after.paymentMethodId ? '' : ' Способ оплаты не сохранён — пришлём ссылку на оплату.'),
-        ctx.config.demoMode ? [[{ text: 'Показать напоминание сейчас', data: `m:${id}:remind_now` }]] : [],
-        r,
-      );
+      if (ctx.config.demoMode)
+        await tellBuyer(
+          ctx,
+          buyer,
+          `Поручение создано: до ${rub(after.budgetPerOrder)} за раз, до ${rub(after.budgetPerMonth)} в месяц.\n` +
+            `Шаг 3 из 3: за ${REMINDER_LEAD_DAYS} дня до заказа бот спросит «как запасы?». Показать это сейчас?`,
+          [[{ text: 'Показать напоминание', data: `m:${id}:remind_now` }]],
+          r,
+        );
+      else
+        await tellBuyer(
+          ctx,
+          buyer,
+          `Поручение создано: до ${rub(after.budgetPerOrder)} за раз, до ${rub(after.budgetPerMonth)} в месяц. Следующая доставка — около ${ruDate(after.nextOrderAt!)}; ` +
+            `за ${REMINDER_LEAD_DAYS} дня спросим «как запасы?». Без вашего «Подтверждаю» не списываем.` +
+            (after.paymentMethodId ? '' : ' Способ оплаты не сохранён — пришлём ссылку на оплату.'),
+          [],
+          r,
+        );
     } else logEvent(ctx, 'buyer', 'mandate.edited', `Поручение изменено (${buyer.name})`, { budgetPerOrder: after.budgetPerOrder, budgetPerMonth: after.budgetPerMonth, items: !!patch.items }, r);
     if (patch.items) {
       // a planned, not yet reminded order follows the new basket
@@ -203,7 +213,8 @@ async function substituteMissing(ctx: Ctx, o: OrderRow, m: MandateRow): Promise<
 export async function sendReminder(ctx: Ctx, o: OrderRow, m: MandateRow, intro = 'Как запасы?') {
   const buyer = buyerById(ctx.db, o.buyerId)!;
   const over = o.total > m.budgetPerOrder ? `\nСумма выше бюджета ${rub(m.budgetPerOrder)} — после подтверждения пришлём ссылку на оплату.` : '';
-  await tellBuyer(ctx, buyer, `${intro} ${ruDate(o.scheduledFor)} привезём:\n${itemsText(ctx, o)}\nИтого ${rub(o.total)}.${over}\nБез подтверждения ничего не спишем.`, reminderButtons(o), refs(o));
+  const hint = ctx.config.demoMode && !over ? '\nНажмите «Подтверждаю» — спишем по сохранённой карте.' : '\nБез подтверждения ничего не спишем.';
+  await tellBuyer(ctx, buyer, `${intro} ${ruDate(o.scheduledFor)} привезём:\n${itemsText(ctx, o)}\nИтого ${rub(o.total)}.${over}${hint}`, reminderButtons(o), refs(o));
 }
 
 export async function sendReminders(ctx: Ctx) {

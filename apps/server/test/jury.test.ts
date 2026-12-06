@@ -26,11 +26,15 @@ describe('DEMO_MODE jury path in the bot', () => {
     expect(lastOrder(ctx, 'Жюри').id).toBe(orderId);
     const m = mandateOf(ctx, 'Жюри');
     expect(m).toMatchObject({ status: 'proposed', productKey: rc.normalizedKey });
-    expect(sent.filter((s) => s.to === 'Жюри').at(-1)!.text).toMatch(/Создать поручение\?/);
+    const offer = sent.filter((s) => s.to === 'Жюри');
+    expect(offer).toHaveLength(1); // payment confirmation and the offer are one message
+    expect(offer[0].text).toMatch(/^Оплата 2\s990\s₽ прошла.*\n.*\nПоручение — разрешение.*Шаг 2 из 3\.$/);
+    expect(JSON.stringify(offer[0].buttons)).toBe(JSON.stringify([[{ text: 'Создать поручение', data: `m:${m.id}:accept` }]]));
 
     const at = clock.now().toISOString();
     await handleAction(ctx, `m:${m.id}:accept`, { buyerId: buyer.id });
-    expect(JSON.stringify(sent.at(-1)!.buttons)).toMatch(/remind_now/);
+    expect(sent.at(-1)!.text).toMatch(/Шаг 3 из 3/);
+    expect(JSON.stringify(sent.at(-1)!.buttons)).toBe(JSON.stringify([[{ text: 'Показать напоминание', data: `m:${m.id}:remind_now` }]]));
     await handleAction(ctx, `m:${m.id}:remind_now`, { buyerId: buyer.id });
     expect(clock.now().toISOString() >= at).toBe(true);
     const o = lastOrder(ctx, 'Жюри');
@@ -39,7 +43,7 @@ describe('DEMO_MODE jury path in the bot', () => {
 
     await handleAction(ctx, `o:${o.id}:confirm`, { buyerId: buyer.id });
     expect(lastOrder(ctx, 'Жюри')).toMatchObject({ id: o.id, status: 'delivering', receiptStatus: 'pending' });
-    expect(sent.filter((s) => s.to === 'Жюри').at(-1)!.text).toMatch(/Списано 2\s990\s₽ сохранённой картой.*Чек 54-ФЗ отправлен на jury@example\.com/);
+    expect(sent.filter((s) => s.to === 'Жюри').at(-1)!.text).toMatch(/^Готово: списано 2\s990\s₽ сохранённой картой, чек отправлен на jury@example\.com\.\nМагазин уже видит заказ в кабинете: https:\/\/regulyar\.test\/shop\/demo$/);
     const after = dashboard(ctx, shop.id);
     expect(after.regularBuyers.some((b) => b.name === 'Жюри' && b.mandateStatus === 'active')).toBe(true);
   });

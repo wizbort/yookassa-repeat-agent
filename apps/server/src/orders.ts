@@ -1,6 +1,6 @@
 // Purchases, consumption estimates, mandate offers, storefront checkout, payment settlement.
 import type { Buyer, LineItem, Purchase } from '@regulyar/core';
-import { buildOffer, estimateConsumption, findEstimate, monthToDateSpent, planNextOrder, shouldOfferMandate } from '@regulyar/core';
+import { buildOffer, duration, estimateConsumption, findEstimate, monthToDateSpent, planNextOrder, shouldOfferMandate } from '@regulyar/core';
 import { buildReceipt } from '@regulyar/yookassa';
 import { logEvent, moveOrder, nowIso, tellBuyer, tellShop, yk, type Ctx } from './ctx.ts';
 import {
@@ -59,7 +59,7 @@ export function recordPurchase(ctx: Ctx, p: Omit<Purchase, 'id' | 'total'>): Pur
 }
 
 /** From the 2nd restock of a product key: propose a mandate for that key (core rule 2). */
-export async function maybeOffer(ctx: Ctx, buyerId: string, shopId: string): Promise<MandateRow | null> {
+export async function maybeOffer(ctx: Ctx, buyerId: string, shopId: string, demoIntro?: string): Promise<MandateRow | null> {
   const purchases = purchasesOf(ctx.db, buyerId, shopId);
   const last = purchases.at(-1);
   if (!last) return null;
@@ -107,13 +107,24 @@ export async function maybeOffer(ctx: Ctx, buyerId: string, shopId: string): Pro
       { productKey: key, unitsPerDay: estimate.unitsPerDay, basedOn: estimate.basedOn, intervalDays: offer.intervalDays, budgetPerOrder: offer.budgetPerOrder, budgetPerMonth: offer.budgetPerMonth, textSource: source },
       { buyerId, shopId },
     );
-    await tellBuyer(
-      ctx,
-      buyer,
-      `${text}\nПервая доставка — около ${ruDate(mandate.nextOrderAt)}.`,
-      [[{ text: 'Создать поручение', data: `m:${mandate.id}:accept` }], [{ text: 'Изменить бюджет', data: `m:${mandate.id}:budget` }, { text: 'Не сейчас', data: `m:${mandate.id}:decline` }]],
-      { shopId },
-    );
+    if (demoIntro)
+      // DEMO_MODE: the bot is the instruction — ≤3 lines, one next action
+      await tellBuyer(
+        ctx,
+        buyer,
+        `${demoIntro}\n«${title}» вы берёте примерно раз в ${duration(offer.intervalDays)} — Регуляр предлагает поручение.\n` +
+          `Поручение — разрешение привозить, когда заканчивается, в пределах бюджета (до ${rub(offer.budgetPerOrder)} за раз). Без вашего «да» ничего не спишется. Шаг 2 из 3.`,
+        [[{ text: 'Создать поручение', data: `m:${mandate.id}:accept` }]],
+        { shopId },
+      );
+    else
+      await tellBuyer(
+        ctx,
+        buyer,
+        `${text}\nПервая доставка — около ${ruDate(mandate.nextOrderAt)}.`,
+        [[{ text: 'Создать поручение', data: `m:${mandate.id}:accept` }], [{ text: 'Изменить бюджет', data: `m:${mandate.id}:budget` }, { text: 'Не сейчас', data: `m:${mandate.id}:decline` }]],
+        { shopId },
+      );
     return mandate;
   }
   return null;
@@ -175,19 +186,26 @@ export async function settlePaid(ctx: Ctx, order: OrderRow, pay: { id: string; p
   logEvent(ctx, 'agent', 'payment.succeeded', order.mandateId ? `Списано ${rub(order.total)} по сохранённому способу оплаты с чеком 54-ФЗ` : `Оплачено ${rub(order.total)} (${buyer.name}), способ оплаты сохранён`, { amount: order.total }, refs);
   if (order.mandateId) planAfterDelivery(ctx, mandateById(ctx.db, order.mandateId)!, order);
   const to = 'email' in buyer.contact ? buyer.contact.email : '+' + buyer.contact.phone;
-  await tellBuyer(
-    ctx,
-    buyer,
-    order.mandateId
-      ? `Списано ${rub(order.total)} сохранённой картой — по вашему «Подтверждаю», в пределах бюджета. Чек 54-ФЗ отправлен на ${to}. «${shop.name}» передаёт заказ в доставку.`
-      : `Оплачено ${rub(order.total)} в «${shop.name}», карта сохранена для поручений. Чек 54-ФЗ отправлен на ${to}. Магазин передаёт заказ в доставку.`,
-    [],
-    refs,
-  );
+  const demo = ctx.config.demoMode && shop.isDemo;
+  if (order.mandateId)
+    await tellBuyer(
+      ctx,
+      buyer,
+      demo
+        ? `Готово: списано ${rub(order.total)} сохранённой картой, чек отправлен на ${to}.\nМагазин уже видит заказ в кабинете: ${ctx.config.publicUrl}/shop/demo`
+        : `Списано ${rub(order.total)} сохранённой картой — по вашему «Подтверждаю», в пределах бюджета. Чек 54-ФЗ отправлен на ${to}. «${shop.name}» передаёт заказ в доставку.`,
+      [],
+      refs,
+    );
+  // DEMO_MODE: the storefront payment and the offer come as one message (offer below)
+  else if (!demo) await tellBuyer(ctx, buyer, `Оплачено ${rub(order.total)} в «${shop.name}», карта сохранена для поручений. Чек 54-ФЗ отправлен на ${to}. Магазин передаёт заказ в доставку.`, [], refs);
   const lines = order.items.map((i) => `• ${productById(ctx.db, i.productId)?.title} × ${i.qty}`).join('\n');
   await tellShop(ctx, shop, `Оплаченный заказ на ${rub(order.total)} от ${buyer.name}:\n${lines}\nПередайте в доставку.`, [], refs);
   order = moveOrder(ctx, order, 'ship');
-  if (!order.mandateId) await maybeOffer(ctx, order.buyerId, order.shopId);
+  if (!order.mandateId) {
+    const offered = await maybeOffer(ctx, order.buyerId, order.shopId, demo ? `Оплата ${rub(order.total)} прошла, карта сохранена, чек отправлен на ${to}.` : undefined);
+    if (demo && !offered) await tellBuyer(ctx, buyer, `Оплата ${rub(order.total)} прошла, чек отправлен на ${to}. Спасибо!`, [], refs);
+  }
   return order;
 }
 
