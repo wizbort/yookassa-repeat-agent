@@ -110,7 +110,7 @@ export function registerTourRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post<{ Body: { orderId?: string; mandateId?: string } }>('/api/demo/tour/invoice', async (req, reply) => {
     if (!ctx.config.demoMode) throw new HttpError(403, 'Только в DEMO_MODE=1');
     try {
-      rateLimit(req.ip);
+      rateLimit(`tour-invoice:${req.ip}`, PER_MINUTE);
     } catch (e) {
       reply.header('retry-after', '60');
       throw e;
