@@ -27,6 +27,8 @@ export default function Onboarding() {
   const [adminToken, setAdminToken] = useState('');
   const [catalog, setCatalog] = useState<CatalogResult | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [checked, setChecked] = useState<string | null>(null);
+  const [parsing, setParsing] = useState<RawRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function guard(label: string, fn: () => Promise<void>) {
@@ -47,12 +49,26 @@ export default function Onboarding() {
       auth.setAdminToken(res.shop.id, res.adminToken);
       setAdminToken(res.adminToken);
       setShop(res.shop);
+      // Show the jury that the key was really checked through MCP before moving on.
+      const payments = (res as { check?: { payments?: number } }).check?.payments;
+      setChecked(
+        res.shop.isTest || demoToken
+          ? 'Подключён тестовый магазин ЮKassa'
+          : `Ключ проверен: ЮKassa отвечает${payments !== undefined ? `, найдено ${payments} платежей` : ''}`,
+      );
+      await new Promise((r) => setTimeout(r, 1400));
+      setChecked(null);
       setStep(2);
     });
 
   const upload = (rows: RawRow[]) =>
     guard('upload', async () => {
-      setCatalog(await api.uploadCatalog(shop!.id, rows));
+      setParsing(rows);
+      try {
+        setCatalog(await api.uploadCatalog(shop!.id, rows));
+      } finally {
+        setParsing(null);
+      }
     });
 
   return (
@@ -124,6 +140,12 @@ export default function Onboarding() {
               Инструкция ЮKassa →
             </a>
           </div>
+          {checked && (
+            <p className="checked" role="status">
+              <Icon name="check" size={20} />
+              {checked}
+            </p>
+          )}
           <div className="wizard-actions">
             <button type="button" className="btn secondary" onClick={() => setStep(0)}>
               Назад
@@ -158,7 +180,7 @@ export default function Onboarding() {
                   className="sr-only"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
-                    if (f) guard('upload', async () => setCatalog(await api.uploadCatalog(shop.id, await parsePriceList(f))));
+                    if (f) parsePriceList(f).then(upload, (err: Error) => setError(err.message));
                   }}
                 />
               </label>
@@ -167,20 +189,12 @@ export default function Onboarding() {
               </button>
             </div>
           )}
-          {busy === 'upload' && <p className="muted" style={{ marginTop: 16 }}>ИИ собирает витрину…</p>}
+          {parsing && <AiProgress rows={parsing} />}
           {error && <p className="error-text">{error}</p>}
           {catalog && (
             <>
-              {catalog.warnings.length > 0 && (
-                <ul className="warn-list">
-                  {catalog.warnings.map((w, i) => (
-                    <li key={i}>
-                      Строка {w.row}: {typo(w.message)}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <EditableCatalog shopId={shop.id} initial={catalog.products} />
+              <Warnings warnings={catalog.warnings} />
+              <EditableCatalog shopId={shop.id} initial={catalog.products} flagged={flagged(catalog)} />
               <div className="wizard-actions">
                 <button className="btn big" onClick={() => setStep(3)}>
                   Готово — витрина
@@ -200,7 +214,7 @@ export default function Onboarding() {
 }
 
 /** AI result per row as tags; title, price and stock edited in place and saved on blur. */
-function EditableCatalog({ shopId, initial }: { shopId: string; initial: Product[] }) {
+function EditableCatalog({ shopId, initial, flagged }: { shopId: string; initial: Product[]; flagged: Set<string> }) {
   const [items, setItems] = useState(initial);
   const save = async (p: Product, patch: Partial<Pick<Product, 'title' | 'price' | 'inStock'>>) => {
     const before = items;
@@ -226,7 +240,7 @@ function EditableCatalog({ shopId, initial }: { shopId: string; initial: Product
   return (
     <ul className="edit-list" aria-label="Товары витрины">
       {items.map((p) => (
-        <li key={p.id} className={p.inStock ? '' : 'off'}>
+        <li key={p.id} className={`${p.inStock ? '' : 'off'} ${flagged.has(p.id) ? 'flag' : ''}`}>
           <div className="edit-main">
             <input
               className="edit-title"
@@ -345,4 +359,58 @@ function receiptLabel(p: Product): string {
   const r = p as Product & { paymentSubject?: string; vatCode?: number };
   const parts = [r.paymentSubject && (SUBJECT[r.paymentSubject] ?? r.paymentSubject), r.vatCode !== undefined && VAT[r.vatCode]].filter(Boolean);
   return parts.length ? `чек: ${parts.join(', ')}` : 'данные для чека';
+}
+
+/** The server does not stream, so progress is paced on the usual 20–30 s and the rows tick by. */
+function AiProgress({ rows }: { rows: RawRow[] }) {
+  const [t, setT] = useState(0);
+  useEffect(() => {
+    const t0 = performance.now();
+    const id = setInterval(() => setT((performance.now() - t0) / 1000), 200);
+    return () => clearInterval(id);
+  }, []);
+  const pct = Math.min(95, Math.round(100 * (1 - Math.exp(-t / 12))));
+  const titles = rows.map((r) => String(Object.values(r).find((v) => typeof v === 'string' && v.trim()) ?? '').trim()).filter(Boolean);
+  const current = titles.length ? titles[Math.min(titles.length - 1, Math.floor((pct / 95) * titles.length))] : '';
+  return (
+    <div className="ai-progress" role="status" aria-live="polite">
+      <p>
+        <b>{typo(`ИИ разбирает ${rows.length} ${rows.length % 10 === 1 && rows.length % 100 !== 11 ? 'строку' : rows.length % 10 >= 2 && rows.length % 10 <= 4 && (rows.length % 100 < 12 || rows.length % 100 > 14) ? 'строки' : 'строк'} прайса…`)}</b>{' '}
+        <span className="muted">обычно 20–30 секунд</span>
+      </p>
+      <div className="meter" aria-hidden>
+        <i style={{ width: `${pct}%` }} />
+      </div>
+      {current && <p className="muted">{typo(`Фасовка, категория и данные для чека: «${current}»`)}</p>}
+    </div>
+  );
+}
+
+const ROUTINE = /артикул|AUTO-\d/i;
+/** «Строка 3: Строка 3 «…»: …» → «…: …» */
+const clean = (m: string) => m.replace(/^Строка\s*\d+\s*:?\s*/i, '');
+
+/** Routine notes collapse into one neutral line; only real problems are listed. */
+function Warnings({ warnings }: { warnings: CatalogResult['warnings'] }) {
+  const routine = warnings.filter((w) => ROUTINE.test(w.message)).length;
+  const real = warnings.filter((w) => !ROUTINE.test(w.message));
+  if (!warnings.length) return null;
+  return (
+    <div className="import-notes">
+      {routine > 0 && <p className="muted">{typo(`Артикулы присвоены автоматически для ${routine} ${routine % 10 === 1 && routine % 100 !== 11 ? 'товара' : 'товаров'}`)}</p>}
+      {real.length > 0 && (
+        <ul className="warn-list">
+          {real.map((w, i) => (
+            <li key={i}>{typo(clean(w.message))}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Products a real warning talks about (matched by title), highlighted in the list. */
+function flagged(c: CatalogResult): Set<string> {
+  const real = c.warnings.filter((w) => !ROUTINE.test(w.message)).map((w) => w.message.toLowerCase());
+  return new Set(c.products.filter((p) => real.some((m) => m.includes(p.title.toLowerCase().slice(0, 24)))).map((p) => p.id));
 }

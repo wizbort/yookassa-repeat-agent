@@ -112,3 +112,10 @@
   .edit-price, .edit-stock { grid-column: 1; }
   .share { grid-template-columns: 1fr; justify-items: center; }
 }
+
+.checked { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 12px 16px; border-radius: 12px; background: var(--ok-soft); color: var(--ok); font-size: 16px; font-weight: 600; animation: pop 0.2s var(--ease) both; }
+.ai-progress { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; padding: 16px; border-radius: 12px; background: var(--surface-2); font-size: 15px; }
+.ai-progress .meter { height: 6px; }
+.import-notes { margin-top: 12px; font-size: 15px; }
+.import-notes .warn-list { margin-top: 8px; font-size: 15px; }
+.edit-list > li.flag { background: var(--warn-soft); border-radius: 10px; padding-left: 8px; padding-right: 8px; }
