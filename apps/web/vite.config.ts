@@ -4,6 +4,6 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
-  server: { proxy: { '/api': process.env.VITE_PROXY ?? 'http://localhost:3000' } },
+  server: { proxy: { '/api': { target: process.env.VITE_PROXY ?? 'http://localhost:3000', changeOrigin: true, secure: true } } },
   test: { environment: 'jsdom', globals: false },
 });

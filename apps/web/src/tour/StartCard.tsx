@@ -1,10 +1,12 @@
 import { typo } from '../format';
 import { Icon, Link, Logo, navigate } from '../ui';
-import { startTour } from './Tour';
+import { useEffect } from 'react';
+import { pauseTour, startTour } from './Tour';
 import './tour.css';
 
 /** `/` and `/demo`: what the tour shows, then the tour or free exploring. */
 export default function StartCard() {
+  useEffect(pauseTour, []);
   return (
     <div className="start">
       <header className="start-top">

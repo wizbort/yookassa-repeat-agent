@@ -38,7 +38,24 @@ const writeState = (s: { i: number; active: boolean }) => {
   sessionStorage.setItem(KEY, JSON.stringify(s));
   dispatchEvent(new Event(TOUR_EVENT));
 };
-export const startTour = () => writeState({ i: 0, active: true });
+const BUYER_FLAG = 'regulyar.tour.buyerShop';
+const has = (sel: string) => !!document.querySelector(sel);
+const resetBuyer = () => {
+  sessionStorage.removeItem('regulyar.t');
+  sessionStorage.removeItem('regulyar.demoNote');
+  localStorage.removeItem('regulyar.buyer');
+};
+/** «Начать тур»: a clean run — own new shop, own new buyer. */
+export const startTour = () => {
+  sessionStorage.removeItem(SHOP_KEY);
+  sessionStorage.removeItem(BUYER_FLAG);
+  writeState({ i: 0, active: true });
+};
+/** The start card never shows a stale popover; resuming is offered by the floating button. */
+export const pauseTour = () => {
+  const s = readState();
+  if (s.active) writeState({ i: s.i, active: false });
+};
 export const rememberTourShop = (shop: { id: string; inviteCode: string; name: string }) => sessionStorage.setItem(SHOP_KEY, JSON.stringify(shop));
 const ctx = (): Ctx => {
   try {
@@ -109,6 +126,7 @@ const STEPS: Step[] = [
     title: 'Магазин подключается сам',
     text: 'Без разработки: название, ключ ЮKassa и прайс. Тур заполнит сам.',
     run: async () => {
+      if (has('[data-tour=token-hint]') || has('[data-tour=sample]') || has('[data-tour=share]')) return;
       await typeInto('[data-tour=shop-name]', 'Зоомагазин у дома');
       await click('[data-tour=cat-pets]');
       await click('[data-tour=next0]');
@@ -120,7 +138,7 @@ const STEPS: Step[] = [
     title: 'Ключ ЮKassa',
     text: 'Магазин берёт MCP-токен в личном кабинете ЮKassa. Для демо подключим тестовый магазин — у каждого свой.',
     run: async () => {
-      await click('[data-tour=demo-shop]');
+      if (!has('[data-tour=checked-line]')) await click('[data-tour=demo-shop]');
       await waitFor('[data-tour=checked-line]', 60000);
     },
   },
@@ -129,7 +147,7 @@ const STEPS: Step[] = [
     title: 'Ключ проверен через MCP',
     text: 'Регуляр вызвал get_payments — ЮKassa ответила. Это настоящий вызов MCP ЮKassa.',
     run: async () => {
-      await click('[data-tour=sample]');
+      if (!has('[data-tour=edit-row]') && !has('[data-tour=ai-progress]')) await click('[data-tour=sample]');
     },
   },
   {
@@ -143,6 +161,7 @@ const STEPS: Step[] = [
     title: 'Витрину можно поправить руками',
     text: 'Название, цена, наличие — прямо здесь. Тур изменит цену и откроет ссылку для покупателей.',
     run: async () => {
+      if (has('[data-tour=share]')) return;
       const el = (await waitFor('[data-tour=edit-price]')) as HTMLInputElement;
       const v = Math.max(1, Math.round(Number(el.value.replace(',', '.')) * 0.9));
       await typeInto('[data-tour=edit-price]', String(v));
@@ -159,20 +178,20 @@ const STEPS: Step[] = [
   },
   {
     path: (c) => (c.shop ? `/s/${encodeURIComponent(c.shop.inviteCode)}` : null),
-    before: () => {
-      // A fresh web buyer for this tour.
-      sessionStorage.removeItem('regulyar.t');
-      sessionStorage.removeItem('regulyar.demoNote');
-      localStorage.removeItem('regulyar.buyer');
+    before: (c) => {
+      // A fresh web buyer once per tour shop; runs before navigation so the storefront mounts logged out.
+      if (c.shop && sessionStorage.getItem(BUYER_FLAG) !== c.shop.id) resetBuyer();
     },
-    target: '[data-tour=join-name]',
+    target: '[data-tour=join-name], [data-tour=tab-inbox]',
     title: 'Теперь — покупатель',
     text: 'Покупатель открывает ссылку: в Telegram это бот, без Telegram — эта страница.',
-    run: async () => {
+    run: async (c) => {
+      if (has('[data-tour=tab-inbox]')) return; // already joined
       await typeInto('[data-tour=join-name]', 'Анна');
       await typeInto('[data-tour=join-contact]', `anna.${Date.now().toString(36)}@example.com`);
       await click('[data-tour=join-submit]');
       await waitFor('[data-tour=tab-inbox]');
+      if (c.shop) sessionStorage.setItem(BUYER_FLAG, c.shop.id);
     },
   },
   {
@@ -192,6 +211,7 @@ const STEPS: Step[] = [
     title: 'Покупка',
     text: 'Тур добавит товар и оплатит сохранённой тестовой картой — настоящий create_payment в ЮKassa.',
     run: async () => {
+      if (has('[data-tour=paid-banner]')) return;
       await click('[data-tour=product-hit] .add');
       await click('[data-tour=cart-open]');
       await click('[data-tour=pay]');
@@ -206,6 +226,8 @@ const STEPS: Step[] = [
     title: 'Агент предлагает поручение',
     text: 'Поручение — разрешение привозить, когда заканчивается, в пределах бюджета. Расход считает код, текст пишет ИИ.',
     run: async () => {
+      const text = () => document.querySelector('[data-tour=inbox]')?.textContent ?? '';
+      if (/напоминани|готово|списан/i.test(text())) return; // offer already accepted
       await clickText('[data-tour=inbox]', /поручени|привозить/i);
       await sleep(800);
     },
@@ -215,9 +237,12 @@ const STEPS: Step[] = [
     title: '«Подтверждаю» — и всё',
     text: 'Напоминание обычно приходит за 3 дня. В демо — сразу. Тур нажмёт «Подтверждаю».',
     run: async () => {
-      await clickText('[data-tour=inbox]', /напоминани/i);
+      const done = /готово|списал|списано/i;
+      if (done.test(document.querySelector('[data-tour=inbox]')?.textContent ?? '')) return;
+      const confirmNow = [...document.querySelectorAll('[data-tour=inbox] button')].some((b) => /Подтверждаю/.test(b.textContent ?? ''));
+      if (!confirmNow) await clickText('[data-tour=inbox]', /напоминани/i);
       await clickText('[data-tour=inbox]', /Подтверждаю/);
-      await waitText('[data-tour=inbox]', /готово|списал|списано/i);
+      await waitText('[data-tour=inbox]', done);
     },
   },
   {
@@ -241,6 +266,9 @@ export function Tour() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const popRef = useRef<HTMLDivElement>(null);
+  const [popH, setPopH] = useState(260);
   const step = STEPS[st.i];
   const entered = useRef(-1);
 
@@ -258,10 +286,11 @@ export function Tour() {
     setReady(false);
     (async () => {
       try {
-        const path = step.path?.(ctx());
-        if (path && location.pathname !== path) navigate(path);
         await step.before?.(ctx());
-        if (step.target) (await waitFor(step.target, 90000)).scrollIntoView({ block: 'center', behavior: 'smooth' });
+        const path = step.path?.(ctx());
+        if (step.path && !path) throw new Error('Не нашли демо-магазин этого тура — начните тур заново');
+        if (path && location.pathname !== decodeURIComponent(path)) navigate(path);
+        if (step.target) (await waitFor(step.target, step.pending ? 120000 : 10000)).scrollIntoView({ block: 'center', behavior: 'smooth' });
         setReady(true);
       } catch (e) {
         setErr((e as Error).message);
@@ -269,6 +298,10 @@ export function Tour() {
       }
     })();
   }, [st, step]);
+
+  useLayoutEffect(() => {
+    if (popRef.current && popRef.current.offsetHeight !== popH) setPopH(popRef.current.offsetHeight);
+  });
 
   // Follow the highlighted element while the page moves.
   useLayoutEffect(() => {
@@ -302,12 +335,16 @@ export function Tour() {
     if (step.final) return exit();
     setBusy(true);
     setErr(null);
+    setSlow(false);
+    const slowTimer = setTimeout(() => setSlow(true), 8000);
     try {
       if (step.run) await step.run(ctx());
       go(st.i + 1);
     } catch (e) {
       setErr((e as Error).message);
     } finally {
+      clearTimeout(slowTimer);
+      setSlow(false);
       setBusy(false);
     }
   };
@@ -316,17 +353,18 @@ export function Tour() {
   const ring = rect && { top: rect.top - pad, left: rect.left - pad, width: rect.width + pad * 2, height: rect.height + pad * 2 };
   const below = !ring || ring.top + ring.height + 280 < innerHeight;
   const docked = innerWidth >= 1200;
+  const clampTop = (t: number) => Math.max(16, Math.min(t, innerHeight - popH - 16));
   const pop = docked
-    ? { top: 96, left: 24 }
+    ? { top: clampTop(96), left: 24 }
     : ring
-      ? { top: below ? Math.min(ring.top + ring.height + 16, innerHeight - 260) : Math.max(16, ring.top - 16 - 240), left: Math.min(Math.max(16, ring.left), innerWidth - 400) }
-      : { top: innerHeight / 2 - 140, left: innerWidth / 2 - 190 };
+      ? { top: clampTop(below ? ring.top + ring.height + 16 : ring.top - 16 - popH), left: Math.min(Math.max(16, ring.left), innerWidth - 400) }
+      : { top: clampTop(innerHeight / 2 - popH / 2), left: innerWidth / 2 - 190 };
   const waiting = !ready && !err;
 
   return (
     <>
       {ring ? <div className="tour-ring" style={ring} aria-hidden /> : <div className="tour-dim" aria-hidden />}
-      <div className="tour-pop" style={pop} role="dialog" aria-label={`Тур: ${step.title}`}>
+      <div className="tour-pop" ref={popRef} style={{ ...pop, maxHeight: innerHeight - 32 }} role="dialog" aria-label={`Тур: ${step.title}`}>
         <div className="tour-progress" aria-hidden>
           <i style={{ width: `${((st.i + 1) / STEPS.length) * 100}%` }} />
         </div>
@@ -341,6 +379,11 @@ export function Tour() {
         <h2>{waiting ? (step.pending ? 'ИИ разбирает прайс…' : 'Ждём страницу…') : typo(step.title)}</h2>
         <p>{waiting ? (step.pending ? typo('Обычно 20–30 секунд. Как только витрина будет готова, покажем результат.') : '') : typo(step.text)}</p>
         {err && <p className="tour-err">{err}</p>}
+        {(err || slow) && !step.final && (
+          <button className="linkbtn" onClick={() => go(st.i + 1)}>
+            Пропустить шаг
+          </button>
+        )}
         {step.final ? (
           <div className="tour-final">
             <button
