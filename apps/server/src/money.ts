@@ -171,7 +171,14 @@ export async function refund(ctx: Ctx, o: OrderRow, amount: number, why: string)
     return { productId: i.productId, qty: 1, price: part };
   });
   const shop = shopById(ctx.db, o.shopId)!;
-  const r = await yk(ctx, shop, refs(o)).createRefund({ paymentId: o.paymentId, amount, description: `${why}: ${shop.name}`.slice(0, 128), receipt: receiptFor(ctx, o, lines.filter((l) => l.price > 0)) });
+  const client = yk(ctx, shop, refs(o));
+  // get_refunds: what was already returned on this payment, so we never refund more than was paid
+  const done = (await client.getRefunds({ paymentId: o.paymentId })).items.filter((x) => x.paymentId === o.paymentId && x.status !== 'canceled');
+  const refunded = done.reduce((s, x) => s + x.amount, 0);
+  if (amount > o.total - refunded) throw new HttpError(409, `Уже возвращено ${rub(refunded)}, осталось ${rub(o.total - refunded)}`);
+  let r = await client.createRefund({ paymentId: o.paymentId, amount, description: `${why}: ${shop.name}`.slice(0, 128), receipt: receiptFor(ctx, o, lines.filter((l) => l.price > 0)) });
+  // get_refund: confirm the final status (refunds may come back as pending)
+  if (r.status === 'pending') r = await client.getRefund(r.id).catch(() => r);
   logPayment(ctx.db, { id: r.id, kind: 'refund', buyerId: o.buyerId, shopId: o.shopId, orderId: o.id, amount, status: r.status, createdAt: nowIso(ctx) });
   o = moveOrder(ctx, o, 'refund', { refundId: r.id, receiptStatus: 'pending', note: `refund:${amount}` });
   logEvent(ctx, 'agent', 'refund.created', `${why}: вернули ${rub(amount)}${amount < o.total ? ' (частично)' : ''} с чеком возврата`, { amount, partial: amount < o.total }, refs(o));

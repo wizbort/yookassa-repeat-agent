@@ -100,7 +100,7 @@ export function createMockApi(): Api {
     paymentId: status === 'paid' ? PAY_ID(7) : null,
     invoiceId: status === 'invoiced' ? 'inv_mock' : null,
     refundId: null,
-    receiptStatus: status === 'paid' ? 'pending' : null,
+    receiptStatus: status === 'paid' ? 'pending' : null, chargeRef: null, chargeStartedAt: null, remindedAt: null, stockDeadlineAt: null,
   });
   const nextCycle = (m: MandateView) => {
     shift(m, m.estimate.intervalDays);
@@ -356,7 +356,7 @@ function dashboardFor(shop: ShopPublic, events: DemoEvent[]): Dashboard {
     paymentId: null,
     invoiceId: null,
     refundId: null,
-    receiptStatus: null,
+    receiptStatus: null, chargeRef: null, chargeStartedAt: null, remindedAt: null, stockDeadlineAt: null,
   }));
   const forecast = Array.from({ length: 30 }, (_, d) => {
     const today = orders.filter((o) => Date.parse(o.scheduledFor) === DEMO_START + d * DAY);
