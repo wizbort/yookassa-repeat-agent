@@ -96,4 +96,32 @@ describe('DEMO_MODE jury path in the bot', () => {
     inbox = (await app.inject({ method: 'GET', url: '/api/buyers/me/inbox', headers: auth })).json();
     expect(inbox[0].buttons[0][0].text).toBe('Показать напоминание');
   });
+
+  it('guided tour: /api/demo/tour/pay pays a web buyer\'s order (offline → simulated), then the normal flow runs', async () => {
+    const { ctx } = await seeded();
+    const { buildApp } = await import('../src/app.ts');
+    const { createShop } = await import('../src/shops.ts');
+    const app = buildApp(ctx);
+    const shop = await createShop(ctx, { name: 'Тур', category: 'coffee', demoToken: true, rows: [{ Наименование: 'Кофе в зёрнах, 1 кг', Цена: '1890' }] });
+    const join = (await app.inject({ method: 'POST', url: `/api/join/${shop.shop.inviteCode}`, payload: { name: 'Гость', contact: { email: 'g@example.com' } } })).json();
+    const auth = { authorization: `Bearer ${join.token}` };
+    const coffee = shop.catalog!.products[0];
+    const order = (await app.inject({ method: 'POST', url: '/api/orders', headers: auth, payload: { shopId: shop.shop.id, items: [{ productId: coffee.id, qty: 1 }] } })).json();
+    const paid = (await app.inject({ method: 'POST', url: '/api/demo/tour/pay', headers: auth, payload: { orderId: order.orderId } })).json();
+    expect(paid).toMatchObject({ mode: 'stub', status: 'succeeded', order: { status: 'delivering' } });
+    expect((await app.inject({ method: 'POST', url: '/api/demo/tour/pay', headers: auth, payload: { orderId: order.orderId } })).statusCode).toBe(409);
+
+    const inbox = (await app.inject({ method: 'GET', url: '/api/buyers/me/inbox', headers: auth })).json();
+    await app.inject({ method: 'POST', url: '/api/actions', headers: auth, payload: { data: inbox[0].buttons[0][0].data } }); // Создать поручение
+    const m = (await app.inject({ method: 'GET', url: '/api/buyers/me/mandates', headers: auth })).json()[0];
+    await app.inject({ method: 'POST', url: '/api/actions', headers: auth, payload: { data: `m:${m.id}:remind_now` } });
+    const m2 = (await app.inject({ method: 'GET', url: '/api/buyers/me/mandates', headers: auth })).json()[0];
+    const done = (await app.inject({ method: 'POST', url: `/api/orders/${m2.nextOrder.id}/action`, headers: auth, payload: { action: 'confirm' } })).json();
+    expect(done.order.status).toBe('delivering');
+    expect(done.message).toMatch(/^Готово: списано/);
+
+    const dash = (await app.inject({ method: 'GET', url: `/api/shops/${shop.shop.id}/dashboard`, headers: { authorization: `Bearer ${shop.adminToken}` } })).json();
+    expect(dash.mcpCalls[0]).toMatchObject({ tool: 'create_payment', status: 'succeeded', amount: 189000 });
+    expect((await app.inject({ method: 'GET', url: `/api/shops/${shop.shop.id}/mcp`, headers: { authorization: `Bearer ${shop.adminToken}` } })).json().calls.length).toBeGreaterThan(0);
+  });
 });

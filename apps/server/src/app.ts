@@ -6,6 +6,7 @@ import { buyerFrom, requireShopAdmin, telegramUser, verifyInitData } from './aut
 import { tellBuyer, type Ctx } from './ctx.ts';
 import { many, mandateById, one, orderById, productById, productsOf, shopById, type MandateRow, type OrderRow, type ShopRow } from './db/repo.ts';
 import { registerDemoRoutes } from './demo.ts';
+import { registerTourRoutes, shopMcpCalls } from './tour.ts';
 import { demoPastPurchase } from './seed.ts';
 import { HttpError } from './errors.ts';
 import { mandateAction, orderAction, stockAnswer, type MandateCommand, type OrderAction } from './flow.ts';
@@ -103,7 +104,10 @@ export function buildApp(ctx: Ctx): FastifyInstance {
   app.delete<{ Params: P & { pid: string } }>('/api/shops/:id/products/:pid', async (req) =>
     deleteProduct(ctx, requireShopAdmin(ctx, req, req.params.id).id, req.params.pid),
   );
-  app.get<{ Params: P }>('/api/shops/:id/dashboard', async (req) => dashboard(ctx, requireShopAdmin(ctx, req, req.params.id).id));
+  app.get<{ Params: P }>('/api/shops/:id/dashboard', async (req) => {
+    const id = requireShopAdmin(ctx, req, req.params.id).id;
+    return { ...dashboard(ctx, id), mcpCalls: shopMcpCalls(ctx, id) };
+  });
   // Always PNG (?format=png accepted); ?download=1 makes the browser save it («Скачать QR»).
   app.get<{ Params: P; Querystring: { target?: string; download?: string; format?: string } }>('/api/shops/:id/qr', async (req, reply) => {
     const s = need(shopById(ctx.db, req.params.id), 'Магазин');
@@ -197,6 +201,7 @@ export function buildApp(ctx: Ctx): FastifyInstance {
   });
 
   registerDemoRoutes(app, ctx);
+  registerTourRoutes(app, ctx);
   return app;
 }
 

@@ -112,7 +112,9 @@ export function yk(ctx: Ctx, shop: ShopRow, refs: Refs = {}): YooKassaClient {
       if (typeof fn !== 'function') return fn;
       return async (...args: unknown[]) => {
         const tool = snake(name);
-        const base = { tool, args: summarize(args[0] as Record<string, unknown>), real: real && !isSimulatedCall(args[0]) };
+        const a0 = args[0] as { amount?: unknown } | undefined;
+        const amount = a0 && typeof a0 === 'object' && typeof a0.amount === 'number' ? a0.amount : undefined;
+        const base = { tool, args: summarize(args[0] as Record<string, unknown>), amount, real: real && !isSimulatedCall(args[0]) };
         try {
           const r = (await fn.apply(target, args)) as { id?: string; status?: string; items?: { status?: string }[] };
           const status = r?.status ?? (r?.items ? r.items[0]?.status ?? 'нет записей' : 'ok');

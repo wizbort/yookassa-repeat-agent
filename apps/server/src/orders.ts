@@ -207,7 +207,7 @@ export async function settlePaid(ctx: Ctx, order: OrderRow, pay: { id: string; p
       ctx,
       buyer,
       demo
-        ? `Готово: списано ${rub(order.total)} сохранённой картой, чек отправлен на ${to}.\nМагазин уже видит заказ в кабинете: ${ctx.config.publicUrl}/shop/demo`
+        ? `Готово: списано ${rub(order.total)} сохранённой картой, чек отправлен на ${to}.\nМагазин уже видит заказ в кабинете: ${ctx.config.publicUrl}/shop/${shop.inviteCode === 'hvost' ? 'demo' : shop.id}`
         : `Списано ${rub(order.total)} сохранённой картой — по вашему «Подтверждаю», в пределах бюджета. Чек 54-ФЗ отправлен на ${to}. «${shop.name}» передаёт заказ в доставку.`,
       [],
       refs,
